@@ -261,8 +261,13 @@ body {
 }
 .room-label-row {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start; /* the icon sits by the first line, not the middle of two */
   gap: 6px;
+}
+/* A label can run onto a second line where it has a line break (the lamp's "coming soon"). */
+.room-label-row > span {
+  white-space: pre-line;
+  line-height: 1.5;
 }
 .room-label-row[hidden] {
   display: none;
@@ -270,6 +275,7 @@ body {
 .room-label-row svg {
   width: 12px;
   height: 12px;
+  margin-top: calc((1.5em - 12px) / 2); /* centred on the first line (line-height 1.5) */
   flex-shrink: 0;
   color: #fff;
   filter: drop-shadow(0 0 3px var(--background));

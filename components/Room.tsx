@@ -155,6 +155,28 @@ const MAT_BASE = WATER_BASE + LEVELS; // material m's shades start at MAT_BASE +
 // Light mode is off on the room; its material shades are just its greens again, to keep the levels lined up.
 THEMES.dark.palette.push(...MAT_RAMPS.flat());
 THEMES.light.palette.push(...MAT_RAMPS.flatMap(() => ramp(LIGHT_STOPS)));
+
+// See-through water: what lies under the surface keeps its own colour, tinted towards the water's
+// teal, its detail only a little softened, and its outlines still showing, so furniture carries on
+// below the waterline instead of being cut off there.
+// tint: how far each colour is pulled towards the water's (0 clear, 1 all water); keep: how much of
+// the floor's light and shade survives (it was 0.62); blur: how soft it goes (1 as before);
+// edges: how dark the outlines under the water print (1 none).
+const WATER_SEE = { tint: 0.68, keep: 0.8, blur: 0.45, edges: 0.75 };
+// Where the surface meets a piece of furniture: the part of its side below the surface is seen
+// through the water too, and a bright line of water runs round it at the surface, so you can tell
+// how deep it stands. light: how much brighter that line is.
+// width: how many dots of water, out from the furniture and walls, that line takes.
+// sides: also tint the part of each furniture side below the surface (off: its edge is worked out
+// dot by dot from the sides' heights and comes out stepped rather than straight).
+const WATERLINE = { light: 0.16, width: 1.2, sides: false };
+const WET_BASE = MAT_BASE + MAT_RAMPS.length * LEVELS; // material m under the water: WET_BASE + m * LEVELS
+{
+  const water = ramp(WATER_STOPS);
+  const mix = (r: RGB[]) => r.map((c, k) => c.map((v, i) => Math.round(v + (water[k][i] - v) * WATER_SEE.tint)) as RGB);
+  THEMES.dark.palette.push(...mix(ramp(STOPS)), ...MAT_RAMPS.flatMap(mix));
+  THEMES.light.palette.push(...[ramp(STOPS), ...MAT_RAMPS].flatMap(() => ramp(LIGHT_WATER_STOPS)));
+}
 // The colours books, notes and records come in.
 const SPINES = [M.ROSE, M.LINEN, M.MUSTARD, M.CREAM, 0, M.TERRA];
 const spine = (n: number) => SPINES[Math.floor(hash(n, 15) * SPINES.length) % SPINES.length];
@@ -293,6 +315,9 @@ const OBSTACLE_PIECES: [x0: number, y0: number, x1: number, y1: number, h: numbe
   [46.5, 45.5, 55.5, 52.5, 0.47], // desk chair
   [80, 78, 88, 102, 0.3], // record cabinet
 ];
+// The footprints the waterline runs round: every piece standing in the water except the chair,
+// whose seat is clear of it (only its thin legs go in).
+const WATERLINE_PIECES = OBSTACLE_PIECES.filter((_, k) => k !== 5);
 let OBSTACLES: [number, number, number, number][] | null = null;
 /** The ground each piece takes up for the koi: its footprint, out to where its top leans over. */
 function obstacles() {
@@ -334,6 +359,7 @@ const HOVER_LEVEL = 0.16; // the brightness every hovered piece settles to, so i
 const EXPOSURE = 1.16;
 const EXPOSURE_LIFT = 0.025;
 const WALL_BRIGHT = 1; // (tried 1.15 and 1.3; opacity is WALL_OPACITY now) the walls' brightness overall: scales every shade of them alike, so their dark-to-light run keeps its shape
+const SUN_BRIGHT = 1.3; // how bright the window's light falls on the floor and water (1 as it was)
 const CLICK_LIFT = 0.28; // how much brighter the pieces you can click sit at rest, against the rest of the furniture
 const DOOR_REST = 0.36; // how much the door is lifted out of the dark rim at rest, at night
 const IDLE_GLOW = 0.55; // how much a clickable part glows when not hovered (1 when it is)
@@ -1716,6 +1742,12 @@ export default function Room({ spots }: { spots: Spots }) {
       /** Whether a dot shows a piece of furniture: a raised top, or a side marked as it was drawn. */
       const hmapFurn = (i: number, j: number) =>
         hgt[i] > 0.03 ? hgt[i] < 0.5 || hgt[i] > 0.5 : hgt[i] === -0.5 && hmap[j * 4 + 1] >= 128 && hmap[j * 4 + 3] > 0;
+      /** The height of a furniture side at this dot (from the height map), or -1 if it isn't one. */
+      const sideH = (ii: number) => {
+        const jj = warp[ii];
+        if (jj < 0 || hgt[ii] !== -0.5 || hmap[jj * 4 + 1] < 128 || hmap[jj * 4 + 3] === 0) return -1;
+        return (hmap[jj * 4] / 255) * 2;
+      };
       /** Whether a dot shows the door, its frame or the hall behind it. */
       const doorAt = (i: number, j: number, u: number, v: number) => {
         const hd = hgt[i] > 0.03 ? hgt[i] : heightAt(j);
@@ -1760,6 +1792,7 @@ export default function Room({ spots }: { spots: Spots }) {
           // ===== Under the water? =====
           let hs = heightAt(j);
           let koiShadow = 0; // how much a koi shades this bit of floor, 0 to 1
+          let waterline = false; // a dot on the line where the water meets furniture or a wall
           const wet = j >= 0 && wetAt(u, v, hs, j);
           // The foot of a wall under the water's edge: as deep as the floor beside it, so it shades
           // like the rest of the water (its own height would read as above the surface).
@@ -1845,7 +1878,7 @@ export default function Room({ spots }: { spots: Spots }) {
             // Seen through the water, the floor goes soft: average the paper around this point,
             // wider the deeper it lies, taking only what is underwater too so furniture above
             // the surface doesn't bleed into it.
-            const reach = sP * BLUR * (theme === "light" ? LIGHT_SEE.blur : 1) * (0.6 + 0.6 * Math.min(1, (WATER_H - Math.max(0, hs)) / WATER_H));
+            const reach = sP * BLUR * (theme === "light" ? LIGHT_SEE.blur : WATER_SEE.blur) * (0.6 + 0.6 * Math.min(1, (WATER_H - Math.max(0, hs)) / WATER_H));
             const jx = j % PW;
             const jy = (j - jx) / PW;
             let sum = albedo;
@@ -1927,7 +1960,7 @@ export default function Room({ spots }: { spots: Spots }) {
             const bed = ((u - BED_LAMP[0]) ** 2 + (v - BED_LAMP[1]) ** 2) / 55;
             const lamps = 0.55 * Math.exp(-desk) + 0.4 * Math.exp(-bed);
             sunHere = sun;
-            L = albedo * ((0.45 + 0.42 * bounce) * occlusion + 1.1 * lamps + 1.3 * sun);
+            L = albedo * ((0.45 + 0.42 * bounce) * occlusion + 1.1 * lamps + 1.3 * SUN_BRIGHT * sun);
 
             // Depth: tops of furniture catch more of the room's light than the floor, their edges
             // facing the window shine, their sides fall into shade, and they drop a shadow south.
@@ -1960,14 +1993,14 @@ export default function Room({ spots }: { spots: Spots }) {
           const al = x > 0 ? alb[i - 1] : alb[i];
           const au = y > 0 ? alb[i - W] : alb[i];
           const edge = Math.max(Math.abs(alb[i] - ar), Math.abs(alb[i] - ad), Math.abs(alb[i] - al), Math.abs(alb[i] - au));
-          if (edge > 0.12 && alb[i] < Math.max(ar, ad, al, au) && (!wet || theme === "light")) L *= wet ? LIGHT_SEE.edges : theme === "light" ? LIGHT_OUTLINE : 0.62; // on paper the floor's edges show faintly through the water
+          if (edge > 0.12 && alb[i] < Math.max(ar, ad, al, au) && (!wet || theme === "light" || WATER_SEE.edges < 1)) L *= wet ? (theme === "light" ? LIGHT_SEE.edges : WATER_SEE.edges) : theme === "light" ? LIGHT_OUTLINE : 0.62; // on paper the floor's edges show faintly through the water
 
           if (wet) {
             const depth = WATER_H - Math.max(0, hs);
             // Water swallows light the deeper it goes, and flattens what lies below, so the floor
             // reads as seen through something rather than as the floor itself.
             L = L * (0.5 + 0.5 * Math.exp(-depth * 8));
-            L = 0.07 + (L - 0.07) * (theme === "light" ? LIGHT_SEE.keep : 0.62);
+            L = 0.07 + (L - 0.07) * (theme === "light" ? LIGHT_SEE.keep : WATER_SEE.keep);
             // Caustics: the rippling surface gathers the light into a moving net on the floor,
             // brightest where the sun comes through.
             // Two sets of wavy ridges, each bent by the other, cross into a net of thin bright lines.
@@ -2016,7 +2049,7 @@ export default function Room({ spots }: { spots: Spots }) {
             // water moves, and a faint sheen everywhere else.
             const sunW = (sunAt(u, v - 0.6, WATER_H) + sunAt(u, v, WATER_H) + sunAt(u, v + 0.6, WATER_H)) / 3;
             const glint = Math.max(0, Math.min(1, (gx * 0.45 - gy * 0.75) * 0.5)) ** 3;
-            L += sunW * (0.15 + 1.1 * glint) + 0.025;
+            L += SUN_BRIGHT * sunW * (0.15 + 1.1 * glint) + 0.025;
             // Crests of the swell catch the room's light everywhere: long soft bands drifting
             // across the whole surface, and the troughs between them dip a little darker.
             const slope = -(gx * 0.6 + gy * 0.8) / 2.2;
@@ -2028,6 +2061,22 @@ export default function Room({ spots }: { spots: Spots }) {
               const fall = 1 - sd / SHORE;
               const lap = 0.5 + 0.5 * Math.sin(sd * 1.6 - t * 2.4 + (u + v) * 0.15);
               L += fall * fall * fall * (0.015 + 0.045 * lap); // just a faint lapping glow, no hard line
+            }
+            // The waterline: where the surface meets a piece of furniture or a wall, a thin bright
+            // line of water, so you can see how deep everything stands.
+            // Measured on the surface itself, against each piece's footprint, so the line runs
+            // dead straight along every side rather than following the dots.
+            if (theme === "dark") {
+              const wx = C.x + (u - C.x) / mW;
+              const wy = C.y + (v - C.y) / mW;
+              const reach = WATERLINE.width * (VW / W);
+              for (const [x0, y0, x1, y1] of WATERLINE_PIECES) {
+                const dd = Math.hypot(Math.max(x0 - wx, 0, wx - x1), Math.max(y0 - wy, 0, wy - y1));
+                if (dd < reach) {
+                  waterline = true;
+                  break;
+                }
+              }
             }
             // Shallower water near its edges lets more light through, so it shades off softly.
             if (theme === "dark") L *= 1 + 0.35 * (1 - Math.min(1, sd / SHORE_FAR));
@@ -2167,13 +2216,28 @@ export default function Room({ spots }: { spots: Spots }) {
             }
             L += sparkle;
           }
+          // A piece of furniture's side below the surface: seen through the water.
+          let submerged = false;
+          if (waterline) L += WATERLINE.light;
+          if (WATERLINE.sides && theme === "dark" && !wet && sideH(i) >= 0 && sideH(i) < WATER_H) {
+            submerged = true;
+            L = 0.07 + (L - 0.07) * WATER_SEE.keep;
+            // (A line here too, where the side leaves the water, came out jagged: the sides'
+            // heights step from dot to dot. The straight line on the surface does the job.)
+          }
           const k0 = Math.max(0, Math.min(last, Math.floor(L * last + n)));
           let k = k0;
           // Seen through the water: its greenish blue. On paper the water is see-through: a share of
           // the dots under it print in the floor's own greens, so the floor reads through the cyan
           // like a second ink (dithered on a pattern of its own, so it doesn't line up with the shading).
           const throughWater = theme === "light" && hash(x * 0.71 + 3.1, y * 1.37 + 7.3) < LIGHT_SEE.through;
-          if (wet && k0 > 0 && !throughWater) k += WATER_BASE;
+          if (waterline && k0 > 0) k = WATER_BASE + k0; // the waterline, in the water's own colour
+          else if ((wet || submerged) && k0 > 0 && !throughWater && theme === "dark") {
+            // Under the water: whatever lies there, in its own colour tinted with the water's.
+            const b = src[p + 2];
+            const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
+            k = WET_BASE + (m <= MAT_RAMPS.length ? m : 0) * LEVELS + k0;
+          } else if (wet && k0 > 0 && !throughWater) k += WATER_BASE;
           else if (k0 > 0 && theme === "dark") {
             // Out of the water: the shade in the colour of whatever was painted here.
             const b = src[p + 2];

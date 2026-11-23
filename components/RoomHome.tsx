@@ -24,7 +24,7 @@ export default function RoomHome() {
 
   const spots: Spots = {
     work: { label: "work", icon: <BriefcaseBusiness aria-hidden="true" />, onOpen: () => router.push("/work") },
-    about: { label: "about me", icon: <User aria-hidden="true" />, onOpen: () => router.push("/about") }, // the bookshelf
+    about: { label: "about", icon: <User aria-hidden="true" />, onOpen: () => router.push("/about") }, // the bookshelf
     music: {
       label: track ? `last played · ${track.title}` : "music",
       icon: <Music aria-hidden="true" />,
@@ -36,7 +36,7 @@ export default function RoomHome() {
     //   icon: next === "light" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />,
     //   onOpen: toggleTheme,
     // },
-    theme: { label: "brighter side, coming soon", icon: <Sun aria-hidden="true" /> },
+    theme: { label: "brighter side\ncoming soon", icon: <Sun aria-hidden="true" /> }, // two lines
     visitors: {
       label: visits === null ? "visitors" : `visitor ${visits.toLocaleString("en-US")}`,
       icon: <DoorOpen aria-hidden="true" />,
