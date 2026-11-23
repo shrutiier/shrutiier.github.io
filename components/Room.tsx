@@ -109,6 +109,55 @@ const THEMES: Record<Theme, { palette: RGB[]; background: RGB }> = {
   light: { palette: [...ramp(LIGHT_STOPS), ...KOI.flat(), ...ramp(LIGHT_WATER_STOPS)], background: [244, 243, 238] },
 };
 const WATER_BASE = LEVELS + KOI_DARK.flat().length;
+
+// Colour: each thing in the room is painted in a material, and each material has its own ramp of
+// LEVELS shades, built like the greens (near black, deep, mid, bright, pale) so the light falls on
+// them the same way. Material 0 is the site's green (the plant, the monitor's screen).
+const MATERIALS: Record<string, [number, [number, RGB][]]> = {
+  // A dark umber with a green-black undertone, to sit against the ochre walls. Earlier tries:
+  // reddish brown [[0, [5, 3, 2]], [0.25, [27, 13, 10]], [0.5, [68, 34, 26]], [0.75, [132, 72, 54]], [1, [210, 156, 134]]]
+  // golden wood   [[0, [6, 4, 2]], [0.25, [30, 18, 8]], [0.5, [80, 48, 20]], [0.75, [168, 110, 52]], [1, [240, 206, 150]]]
+  // dark walnut   [[0, [5, 3, 2]], [0.25, [24, 15, 10]], [0.5, [58, 37, 24]], [0.75, [112, 76, 52]], [1, [190, 156, 126]]]
+  // green-black umber [[0, [4, 4, 2]], [0.25, [23, 20, 12]], [0.5, [56, 49, 31]], [0.75, [112, 99, 67]], [1, [192, 180, 142]]]
+  // Now between the two: the umber warmed back with a little red.
+  WOOD: [1, [[0, [5, 4, 2]], [0.25, [26, 18, 11]], [0.5, [64, 43, 29]], [0.75, [124, 88, 62]], [1, [202, 168, 138]]]],
+  LINEN: [2, [[0, [4, 5, 9]], [0.25, [18, 22, 38]], [0.5, [46, 58, 100]], [0.75, [102, 124, 186]], [1, [200, 214, 250]]]],
+  TERRA: [3, [[0, [8, 4, 2]], [0.25, [38, 14, 8]], [0.5, [100, 38, 20]], [0.75, [192, 90, 52]], [1, [250, 186, 146]]]],
+  GINGER: [4, [[0, [8, 5, 1]], [0.25, [40, 20, 4]], [0.5, [110, 56, 8]], [0.75, [214, 124, 36]], [1, [255, 214, 150]]]],
+  WARM: [5, [[0, [10, 8, 2]], [0.25, [42, 32, 4]], [0.5, [112, 86, 12]], [0.75, [220, 176, 52]], [1, [255, 240, 170]]]], // lamplight and sun
+  ROSE: [6, [[0, [8, 3, 5]], [0.25, [36, 12, 20]], [0.5, [90, 32, 50]], [0.75, [176, 84, 104]], [1, [246, 190, 200]]]],
+  SLATE: [7, [[0, [5, 6, 7]], [0.25, [20, 23, 26]], [0.5, [52, 58, 64]], [0.75, [110, 120, 128]], [1, [208, 216, 222]]]],
+  CREAM: [8, [[0, [8, 7, 5]], [0.25, [32, 30, 24]], [0.5, [84, 78, 62]], [0.75, [170, 160, 130]], [1, [244, 236, 212]]]],
+  // The walls: a soft ochre yellow. Earlier tries:
+  // warm cream [[0, [8, 7, 4]], [0.25, [44, 39, 27]], [0.5, [112, 100, 72]], [0.75, [190, 174, 134]], [1, [248, 238, 208]]]
+  // soft grey  [[0, [6, 6, 6]], [0.25, [38, 38, 37]], [0.5, [100, 100, 98]], [0.75, [176, 176, 172]], [1, [238, 238, 234]]]
+  // soft ochre [[0, [8, 6, 2]], [0.25, [46, 35, 12]], [0.5, [122, 92, 30]], [0.75, [200, 158, 66]], [1, [248, 226, 160]]]
+  // Now a bright yellow (still seen at WALL_OPACITY).
+  PLASTER: [10, [[0, [9, 7, 1]], [0.25, [58, 46, 6]], [0.5, [152, 120, 12]], [0.75, [238, 200, 38]], [1, [255, 242, 150]]]],
+  BOARDS: [11, [[0, [4, 4, 4]], [0.25, [20, 19, 18]], [0.5, [50, 46, 43]], [0.75, [100, 93, 87]], [1, [182, 172, 162]]]], // the floor: dark ash, apart from the walls and furniture
+  MUSTARD: [9, [[0, [8, 6, 1]], [0.25, [36, 28, 4]], [0.5, [96, 74, 8]], [0.75, [196, 154, 30]], [1, [250, 226, 140]]]],
+};
+const M = Object.fromEntries(Object.entries(MATERIALS).map(([k, [id]]) => [k, id])) as Record<keyof typeof MATERIALS, number>;
+// The walls' opacity over the dark page: their dots keep the same shade (same ramp, same steps
+// from dark to light) but are mixed towards the background, like lowering their opacity.
+const WALL_OPACITY = 0.3;
+// How blotchy the fade round the room's edge is: 1 broke it into uneven clumps; 0 fades evenly all
+// the way round (the dots still dissolve one by one, so it stays soft).
+const RIM_WOBBLE = 0;
+const MAT_RAMPS = Object.values(MATERIALS)
+  .sort((a, b) => a[0] - b[0])
+  .map(([id, stops]) =>
+    id === 10 // PLASTER
+      ? ramp(stops).map((c) => c.map((v) => Math.round(9 + (v - 9) * WALL_OPACITY)) as RGB)
+      : ramp(stops),
+  );
+const MAT_BASE = WATER_BASE + LEVELS; // material m's shades start at MAT_BASE + (m - 1) * LEVELS
+// Light mode is off on the room; its material shades are just its greens again, to keep the levels lined up.
+THEMES.dark.palette.push(...MAT_RAMPS.flat());
+THEMES.light.palette.push(...MAT_RAMPS.flatMap(() => ramp(LIGHT_STOPS)));
+// The colours books, notes and records come in.
+const SPINES = [M.ROSE, M.LINEN, M.MUSTARD, M.CREAM, 0, M.TERRA];
+const spine = (n: number) => SPINES[Math.floor(hash(n, 15) * SPINES.length) % SPINES.length];
 /** The theme the page is showing, from the class ThemeProvider puts on <html>. */
 const pageTheme = (): Theme => (document.documentElement.classList.contains("light") ? "light" : "dark");
 
@@ -183,7 +232,7 @@ function mulberry32(seed: number) {
 
 // --- The rim: a rounded rectangle that dissolves, as on the pond ---
 
-const CORNER = 0.36; // corner radius, as a share of the shorter side
+const CORNER = 0.28; // corner radius, as a share of the shorter side (was 0.36, rounder)
 const FADE = 0.25; // how far in from the outline the picture starts to dissolve, as a share of the shorter side
 
 // --- The lens: a gentle barrel bulge, so straight walls bow outwards towards the edges ---
@@ -230,7 +279,7 @@ const FISH_H = 0.07; // the depth the koi swim at
 const KOI_LEN = 15;
 // The koi's shadows: how far they fall from the fish (in room units, down and to the right, as in
 // the pond), and how dark they are at night and on paper (0 none, 1 black / full ink).
-const KOI_SHADOW = { x: 3, y: 4.4, dark: 0.92, light: 0.65 };
+const KOI_SHADOW = { x: 0, y: 3.4, dark: 0.92, light: 0.65 }; // straight below each fish, with the sun (was x 3, y 4.4)
 // Where the koi can't go: everything standing on the floor that comes up out of the water.
 const BED_DY = 0; // how far the bed has moved down the east wall (29 swaps it with the record cabinet)
 // Each with how high it stands: seen from above, a taller piece's top leans out over the floor
@@ -284,6 +333,8 @@ const HOVER_LEVEL = 0.16; // the brightness every hovered piece settles to, so i
 // How bright the night room is overall: a gain on everything, and a small lift for the shadows.
 const EXPOSURE = 1.16;
 const EXPOSURE_LIFT = 0.025;
+const WALL_BRIGHT = 1; // (tried 1.15 and 1.3; opacity is WALL_OPACITY now) the walls' brightness overall: scales every shade of them alike, so their dark-to-light run keeps its shape
+const CLICK_LIFT = 0.28; // how much brighter the pieces you can click sit at rest, against the rest of the furniture
 const DOOR_REST = 0.36; // how much the door is lifted out of the dark rim at rest, at night
 const IDLE_GLOW = 0.55; // how much a clickable part glows when not hovered (1 when it is)
 type HitBox = [h: number, x0: number, y0: number, x1: number, y1: number];
@@ -304,7 +355,17 @@ const LENS = 0.4; // how much a point grows away from the middle per unit of hei
 const FLOOR = { x0: 26, y0: 32, x1: 88, y1: 120 };
 const WIN = { x0: 39, x1: 75, h0: 0.3, h1: 0.88 };
 const SLAT = 0.05; // blind slat spacing, in height
-const SUN = { dx: 7, dy: 64 }; // where a ray of sun moves, across the floor, for each unit it drops
+// Where a ray of sun moves, across the floor, for each unit it drops. The sun stands straight out
+// in front of the window and a little higher, so shadows fall straight back from it, evenly to both
+// sides, and a bit shorter. (Was { dx: 7, dy: 64 }, slanting right; then dx -7, slanting left.)
+// spread: the light fans out as it comes in, so the sunlit patch on the floor widens away from
+// the window into a trapezium (0 keeps it a rectangle), and shadows fan out from the window too.
+const SUN = { dx: 0, dy: 50, spread: 0.7 };
+const WIN_MID = (WIN.x0 + WIN.x1) / 2;
+/** Where a ray leaving the window at x = xw lands across the room after dropping `drop` (a share of the wall). */
+const sunOut = (xw: number, drop: number) => xw + drop * SUN.dx + drop * SUN.spread * (xw - WIN_MID);
+/** And back: which point of the window a ray landing at x = fx after dropping `drop` came from. */
+const sunBack = (fx: number, drop: number) => WIN_MID + (fx - drop * SUN.dx - WIN_MID) / (1 + drop * SUN.spread);
 const DOOR = { x0: 62, x1: 78 };
 // The desk and bed swapped walls: everything is drawn where it was first laid out and moved
 // into place (mirrored across the room).
@@ -382,10 +443,13 @@ function drawRoom(
 ) {
   // --- paint helpers ---
   const code = (h: number) => Math.round(1 + Math.max(0, h) * 200);
+  // The material being painted (see MATERIALS), carried in the blue channel: 8 per material below
+  // 128, and 128 + 8 per material for things that glow (255 is a green glow).
+  let mat = 0;
   /** lum: how pale; h: the height the sun sees, or null where it can't reach; glow: gives off light. */
   const paint = (lum: number, h: number | null, glow = false) =>
-    `rgb(${Math.round(Math.max(0, Math.min(1, lum)) * 255)},${h === null ? 0 : code(h)},${glow ? 255 : 0})`;
-  const INK = paint(0.05, null);
+    `rgb(${Math.round(Math.max(0, Math.min(1, lum)) * 255)},${h === null ? 0 : code(h)},${glow ? (mat ? 128 + mat * 8 : 255) : mat * 8})`;
+  // const INK = paint(0.05, null); // outlines now take the colour of the piece (see quad)
   /** Ink on whatever horizontal plane is being drawn, so it keeps that plane's height. */
   const ink = () => paint(0.05, planeH);
   /** The height map (hm): walls and the sides of things record their height there, red = h / 2,
@@ -424,7 +488,7 @@ function drawRoom(
     ctx.fillStyle = fill;
     ctx.fill();
     if (outline) {
-      ctx.strokeStyle = INK;
+      ctx.strokeStyle = paint(0.05, null); // ink in the piece's own colour
       ctx.lineWidth = lw;
       ctx.stroke();
     }
@@ -496,7 +560,12 @@ function drawRoom(
     const [x0, x1] = [mapX(ax0), mapX(ax1)].sort((a, b) => a - b);
     const [y0, y1] = [mapY(ay0), mapY(ay1)].sort((a, b) => a - b);
     const corners: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-    const pts = hull([...corners, ...corners.map(([x, y]) => [x + (h / WALL_H) * SUN.dx, y + (h / WALL_H) * SUN.dy] as [number, number])]);
+    // Each corner's shadow runs on along the ray that reaches it, fanning out from the window.
+    const along = (x: number, y: number) => {
+      const xw = sunBack(x, Math.max(0, y - FLOOR.y0) / SUN.dy);
+      return SUN.dx + SUN.spread * (xw - WIN_MID); // sideways, per unit of drop
+    };
+    const pts = hull([...corners, ...corners.map(([x, y]) => [x + (h / WALL_H) * along(x, y), y + (h / WALL_H) * SUN.dy] as [number, number])]);
     sh.setTransform(s, 0, 0, s, pad, pad);
     sh.fillStyle = "#fff";
     sh.beginPath();
@@ -540,6 +609,7 @@ function drawRoom(
   // Rings drawn at the height of the wall tops, widest and darkest first, each a little paler,
   // ending just outside the walls at their own colour. The dithering smooths the steps away.
   plane(WALL_H);
+  mat = M.PLASTER;
   const RINGS = 34;
   for (let k = RINGS; k >= 0; k--) {
     const d = k * 1.3;
@@ -551,34 +621,44 @@ function drawRoom(
   flat();
 
   // ===== Walls =====
-  const WALL = 0.6;
+  const WALL = 0.92; // the walls' paleness (0.6 when they were green, 0.78 for the cream and grey)
   const MID = (WIN.x0 + WIN.x1) / 2;
   // North wall, with the window.
+  mat = M.PLASTER;
   wallRect("n", FLOOR.x0, FLOOR.x1, 0, 1, paint(WALL * 0.78, null));
+  mat = M.WOOD; // skirting boards
   for (const w of ["n", "e", "w"] as const) {
     const [a0, a1] = w === "n" ? [FLOOR.x0, FLOOR.x1] : [FLOOR.y0, FLOOR.y1];
     wallRect(w, a0, a1, 0, 0.05, paint(0.38, null), false);
   }
   // Sky through the glass, then the blinds: slats tilted open, a bright gap between each.
+  mat = M.WOOD;
   wallRect("n", WIN.x0 - 1.2, WIN.x1 + 1.2, WIN.h0 - 0.04, WIN.h1 + 0.04, paint(0.6, null));
+  mat = M.WARM; // late-afternoon sun through the glass
   wallRect("n", WIN.x0, WIN.x1, WIN.h0, WIN.h1, paint(1, null, true));
   for (let h = WIN.h0; h < WIN.h1 - 0.001; h += SLAT) {
     wallRect("n", WIN.x0, WIN.x1, h, h + SLAT * 0.34, paint(0.62, null, true), false);
   }
+  mat = M.WOOD;
   wallRect("n", MID - 0.6, MID + 0.6, WIN.h0, WIN.h1, paint(0.3, null));
   wallRect("n", WIN.x0 - 2, WIN.x1 + 2, WIN.h0 - 0.06, WIN.h0 - 0.03, paint(0.7, null)); // sill
+  mat = 0;
   // Curtains, gathered to either side and stirring.
   const cur = curtains(t);
   const drape = (a0: number, a1: number, seed: number) => {
-    wallRect("n", a0, a1, 0.06, 0.97, paint(0.62, null));
+    mat = M.SLATE; // dark grey, like the duvet (they were rose: M.ROSE, 0.62 with folds 0.4)
+    wallRect("n", a0, a1, 0.06, 0.97, paint(0.4, null));
     for (let k = 1; k < 5; k++) {
       const a = a0 + ((a1 - a0) * k) / 5 + Math.sin(t * 0.5 + k + seed) * 0.25;
-      wallRect("n", a - 0.25, a + 0.25, 0.08, 0.95, paint(0.4, null), false);
+      wallRect("n", a - 0.25, a + 0.25, 0.08, 0.95, paint(0.26, null), false);
     }
+    mat = 0;
   };
   drape(WIN.x0 - 6, WIN.x0 + cur.left, 0);
   drape(WIN.x1 - cur.right, WIN.x1 + 6, 3);
+  mat = M.SLATE;
   wallRect("n", WIN.x0 - 8, WIN.x1 + 8, 0.97, 0.995, paint(0.55, null)); // curtain rail
+  mat = M.WARM;
   // Fairy lights looped along the top of the walls, each bulb glowing.
   for (const w of ["n", "w", "e"] as const) {
     const [a0, a1] = w === "n" ? [FLOOR.x0 + 1, FLOOR.x1 - 1] : [FLOOR.y0 + 1, FLOOR.y1 - 1];
@@ -588,53 +668,75 @@ function drawRoom(
       wallRect(w, a - 0.35, a + 0.35, sag - 0.012, sag + 0.012, paint(twinkle, null, true), false);
     }
   }
+  mat = 0;
 
   // West wall: a calendar over the desk (the posters over the bed are drawn on it, then mirrored to the east wall, where the
   // bed is).
+  mat = M.PLASTER;
   wallRect("w", FLOOR.y0, FLOOR.y1, 0, 1, paint(WALL, null));
   XF = POSTER_MOVE;
+  mat = M.WOOD;
   wallRect("w", 40, 54, 0.42, 0.8, paint(0.5, null));
   for (let k = 0; k < 6; k++) {
     const y = 41.2 + (k % 3) * 4.3 + hash(k, 1) * 0.8;
     const h = 0.47 + Math.floor(k / 3) * 0.16 + hash(k, 2) * 0.03;
+    mat = spine(k + 3);
     wallRect("w", y, y + 3, h, h + 0.11, paint(0.72 + hash(k, 3) * 0.22, null));
   }
+  mat = M.WOOD;
   wallRect("w", 58, 66, 0.5, 0.78, paint(0.7, null));
+  mat = M.LINEN;
   wallRect("w", 59, 65, 0.54, 0.74, paint(0.32, null), false);
+  mat = 0;
   XF = null;
 
   // East wall: posters over the bed, and a frame over the record cabinet.
+  mat = M.PLASTER;
   wallRect("e", FLOOR.y0, FLOOR.y1, 0, 1, paint(WALL * 0.92, null));
   XF = SWAP; // the calendar goes with the desk, onto the west wall
+  mat = M.CREAM;
   wallRect("e", 40, 50, 0.6, 0.86, paint(0.74, null));
+  mat = M.ROSE;
   for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) wallRect("e", 41 + c * 1.8, 41.9 + c * 1.8, 0.62 + r * 0.05, 0.645 + r * 0.05, paint(0.45, null), false);
   XF = null;
+  mat = M.WOOD;
   wallRect("e", 84, 90, 0.55, 0.75, paint(0.66, null)); // a frame over the record cabinet
+  mat = 0;
 
   // South wall, with the doorway into a dark hall.
+  mat = M.PLASTER;
   wallRect("s", FLOOR.x0, DOOR.x0, 0, 1, paint(WALL * 0.85, null));
   wallRect("s", DOOR.x1, FLOOR.x1, 0, 1, paint(WALL * 0.85, null));
   wallRect("s", DOOR.x0, DOOR.x1, 0.9, 1, paint(WALL * 0.85, null)); // over the door
+  mat = M.WOOD; // skirting boards
   wallRect("s", FLOOR.x0, DOOR.x0, 0, 0.05, paint(0.38, null), false);
   wallRect("s", DOOR.x1, FLOOR.x1, 0, 0.05, paint(0.38, null), false);
+  mat = M.WOOD;
   wallRect("s", 28, 38, 0.55, 0.85, paint(0.7, null));
+  mat = M.SLATE;
   wallRect("s", 29, 37, 0.6, 0.78, paint(0.36, null), false);
+  mat = M.MUSTARD;
   wallRect("s", 46, 54, 0.5, 0.74, paint(0.76, null));
+  mat = 0;
   // The door, closed, set flush in the south wall so the wall runs in one straight line like
   // the window wall opposite: two pairs of panels, a handle, and a pale line at the waterline.
   {
     const dh = 0.9; // as a share of the wall
+    mat = M.WOOD;
     wallRect("s", DOOR.x0, DOOR.x1, 0, dh, paint(0.6, null));
     const pw = (DOOR.x1 - DOOR.x0 - 3) / 2;
     for (const [a, b0, b1] of [[DOOR.x0 + 1, 0.52, 0.85], [DOOR.x0 + 1, 0.06, 0.45], [DOOR.x0 + 2 + pw, 0.52, 0.85], [DOOR.x0 + 2 + pw, 0.06, 0.45]]) {
       wallRect("s", a, a + pw, b0, b1, paint(0.46, null));
     }
+    mat = M.MUSTARD; // brass
     wallRect("s", DOOR.x1 - 2.2, DOOR.x1 - 1.2, 0.47, 0.5, paint(0.9, null), false); // handle
+    mat = 0;
     wallRect("s", DOOR.x0, DOOR.x1, WATER_H / WALL_H - 0.003, WATER_H / WALL_H + 0.005, paint(0.85, null), false);
   }
 
   // ===== Floor: boards running down the room =====
   plane(0);
+  mat = M.BOARDS;
   rect(FLOOR.x0, FLOOR.y0, FLOOR.x1 - FLOOR.x0, FLOOR.y1 - FLOOR.y0, 0.5);
   for (let k = 0, x = FLOOR.x0; x < FLOOR.x1; k++, x += 4.5) {
     rect(x, FLOOR.y0, 4.5, FLOOR.y1 - FLOOR.y0, 0.45 + hash(k, 7) * 0.09);
@@ -645,6 +747,7 @@ function drawRoom(
 
   // Rug, woven in bands, with a fringe at each end.
   plane(0.004);
+  mat = M.ROSE;
   const RUG = { x0: 40, y0: 76, x1: 74, y1: 106 };
   rect(RUG.x0, RUG.y0, RUG.x1 - RUG.x0, RUG.y1 - RUG.y0, 0.62);
   rect(RUG.x0 + 1.5, RUG.y0 + 1.5, RUG.x1 - RUG.x0 - 3, RUG.y1 - RUG.y0 - 3, 0.42);
@@ -660,39 +763,50 @@ function drawRoom(
     line(RUG.x1, y, RUG.x1 + 1.6, y, 0.25, 0.55);
   }
   outline(RUG.x0, RUG.y0, RUG.x1 - RUG.x0, RUG.y1 - RUG.y0, 0.25);
+  mat = 0;
 
   // Things dropped on the floor: books, a sock, a bag, a mug.
   plane(0.01);
+  mat = M.MUSTARD;
   rect(46, 62, 4, 5.4, 0.72);
   outline(46, 62, 4, 5.4, 0.2);
   ctx.save();
   ctx.translate(51.5, 65);
   ctx.rotate(0.4);
+  mat = M.LINEN;
   rect(-2, -2.8, 4, 5.6, 0.36);
   outline(-2, -2.8, 4, 5.6, 0.2);
   ctx.restore();
+  mat = M.CREAM;
   oval(76, 116, 1.4, 0.7, 0.6, 0.66);
+  mat = M.TERRA;
   oval(36, 72, 1.1, 1.1, 0, 0.82);
   oval(36, 72, 0.7, 0.7, 0, 0.2);
+  mat = 0;
 
   // ===== Clutter on the floor =====
   // A guitar lying under the window, between the bed and the chair.
   XF = SWAP;
   plane(0.04);
+  mat = M.WOOD;
   line(61, 34.5, 55.6, 41.5, 0.9, 0.42); // neck
   rect(60.2, 33.2, 2, 1.6, 0.3); // head
   oval(53.6, 44, 2.6, 3.4, -0.65, 0.5); // body
   oval(55.2, 42, 2, 2.4, -0.65, 0.5);
   oval(54.2, 43.2, 0.8, 0.8, 0, 0.12); // sound hole
+  mat = M.CREAM;
   for (const o of [-0.25, 0, 0.25]) line(61 + o, 34.5, 53.4 + o, 44.6, 0.08, 0.8); // strings
+  mat = 0;
   castShadow(51, 34, 62, 47, 0.04);
   XF = null;
   // Shoes kicked off inside the door.
   plane(0.03);
+  mat = M.SLATE;
   for (const [x, y, a] of [[66, 113, 0.3], [68.6, 114.2, -0.2], [71.6, 112.6, 0.9]]) {
     oval(x, y, 1, 2.1, a, 0.3);
     oval(x + Math.sin(a) * 0.6, y - Math.cos(a) * 0.6, 0.6, 1, a, 0.62);
   }
+  mat = 0;
 
 
   // ===== Furniture, lowest first so taller things lean over it =====
@@ -703,6 +817,7 @@ function drawRoom(
   // Office chair at the desk: five legs, seat, then the back.
   XF = SWAP;
   plane(0.03);
+  mat = M.SLATE;
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * Math.PI * 2 + 0.4;
     line(64, 49, 64 + Math.cos(a) * 5, 49 + Math.sin(a) * 5, 0.8, 0.24);
@@ -714,11 +829,14 @@ function drawRoom(
   });
   // A hoodie thrown over the chair.
   plane(0.22);
+  mat = M.MUSTARD;
   oval(62.5, 50, 2.6, 3.4, 0.3, 0.3);
+  mat = 0;
 
   XF = null;
   // Bed under the posters: sheet, pillow, rumpled duvet, a phone.
   XF = BED_MOVE;
+  mat = M.CREAM; // the sheet, and the pillow
   box({
     x0: FLOOR.x0, y0: 34, x1: 44, y1: 72, h1: 0.17, top: 0.72, side: 0.32,
     detail: () => line(FLOOR.x0 + 0.6, 34, FLOOR.x0 + 0.6, 72, 0.5, 0.5),
@@ -728,29 +846,34 @@ function drawRoom(
     x0: 28.5, y0: 35.5, x1: 41.5, y1: 41.5, h0: 0.17, h1: 0.23, top: 0.9, shadow: false,
     detail: () => line(35, 36.5, 35, 40.5, 0.2, 0.7),
   });
+  // The duvet, dark grey. (It was dusty blue: M.LINEN, top 0.64, folds 0.46, turn-back 0.8, corner 0.6.)
+  mat = M.SLATE;
   box({
-    x0: 26.6, y0: 48, x1: 43.6, y1: 71.6, h0: 0.17, h1: 0.215, top: 0.64, shadow: false,
+    x0: 26.6, y0: 48, x1: 43.6, y1: 71.6, h0: 0.17, h1: 0.215, top: 0.4, shadow: false,
     detail: () => {
       for (let k = 0; k < 5; k++) {
         const y = 51 + k * 4.2 + Math.sin(k * 2.1) * 0.8;
-        line(27.5, y, 42.5, y + Math.sin(k) * 1.6, 0.3, 0.46);
+        line(27.5, y, 42.5, y + Math.sin(k) * 1.6, 0.3, 0.28);
       }
-      rect(26.6, 48, 17, 2.4, 0.8); // the top of the duvet turned back
+      rect(26.6, 48, 17, 2.4, 0.54); // the top of the duvet turned back
       line(26.6, 50.4, 43.6, 50.4, 0.25, null);
       // A corner of the duvet slipping off the side.
-      rect(36, 58, 7.6, 6, 0.6);
+      rect(36, 58, 7.6, 6, 0.36);
     },
   });
+  mat = M.SLATE; // a phone
   box({
     x0: 36, y0: 43.5, x1: 41, y1: 46.5, h0: 0.17, h1: 0.19, top: 0.9, shadow: false,
     detail: () => rect(36.6, 44, 3.8, 2, 0.5),
   });
+  mat = M.GINGER;
   plane(0.24);
   oval(30.6, 46, 1.8, 1.6, 0, 0.7); // a plush bear, propped by the pillows
   oval(30.6, 43.8, 1.2, 1.1, 0, 0.74);
   oval(29.8, 43, 0.4, 0.4, 0, 0.6);
   oval(31.4, 43, 0.4, 0.4, 0, 0.6);
   plane(0.22);
+  mat = M.ROSE;
   ctx.save(); // a T-shirt flung across the duvet
   ctx.translate(36, 62);
   ctx.rotate(0.5);
@@ -758,7 +881,9 @@ function drawRoom(
   rect(-4, -2, 1.6, 2, 0.34);
   rect(2.4, -2, 1.6, 2, 0.34);
   ctx.restore();
+  mat = M.CREAM;
   box({ x0: 30, y0: 66, x1: 33.6, y1: 70.6, h0: 0.215, h1: 0.24, top: 0.86, shadow: false });
+  mat = M.GINGER;
   // The cat has moved up onto the bed, out of the water, its tail twitching now and then.
   {
     const cx = 39;
@@ -784,26 +909,33 @@ function drawRoom(
     ctx.arc(cx, cy, 3.7, 0.2 + flick, 2.2 + flick);
     ctx.stroke();
   }
+  mat = 0;
 
   XF = null;
   // Nightstand on the west wall with a lamp (now beside the desk).
+  mat = M.WOOD;
   box({
     x0: FLOOR.x0, y0: 73, x1: 34, y1: 81, h1: 0.3, top: 0.52,
     detail: () => rect(27, 78.4, 3, 1.6, 0.8),
   });
+  mat = M.MUSTARD; // the lamp's shade
   box({ x0: 27.2, y0: 74, x1: 30.8, y1: 77.6, h0: 0.3, h1: 0.44, top: 0.95, side: 0.7, shadow: false });
+  mat = 0;
 
   // Desk, just under the window's corner.
   XF = SWAP;
+  mat = M.WOOD;
   box({
     x0: 70, y0: 33, x1: FLOOR.x1, y1: 62, h1: 0.34, top: 0.58, side: 0.36,
     detail: () => {
       for (let k = 1; k < 6; k++) line(70.5, 33 + k * 4.8, FLOOR.x1, 33 + k * 4.8, 0.15, 0.53);
       // Keyboard, side on to us, keys in rows.
+      mat = M.SLATE;
       rect(73, 42, 3.8, 12, 0.78);
       for (let r = 0; r < 4; r++) for (let c = 0; c < 11; c++) rect(73.4 + r * 0.85, 42.5 + c * 1.03, 0.55, 0.7, 0.62);
       outline(73, 42, 3.8, 12, 0.2);
       oval(74.8, 57, 0.9, 1.3, 0, 0.82);
+      mat = M.CREAM;
       // Loose sheets, a sketchbook and a pen.
       ctx.save();
       ctx.translate(74, 37);
@@ -814,12 +946,16 @@ function drawRoom(
       rect(-1.6, -1.6, 6, 4.4, 0.9);
       outline(-1.6, -1.6, 6, 4.4, 0.18);
       ctx.restore();
+      mat = M.ROSE; // the sketchbook
       rect(78.5, 56, 5, 4.4, 0.34);
+      mat = M.MUSTARD;
       line(79, 55.2, 83, 54.4, 0.35, 0.85);
+      mat = M.TERRA;
       oval(72.4, 59.6, 1.4, 1.4, 0, 0.88); // mug
       oval(72.4, 59.6, 0.9, 0.9, 0, 0.2);
       line(73.7, 59.6, 74.5, 59.6, 0.5, 0.88);
       // Headphones.
+      mat = M.SLATE;
       ctx.strokeStyle = paint(0.3, planeH);
       ctx.lineWidth = 0.6;
       ctx.beginPath();
@@ -827,55 +963,84 @@ function drawRoom(
       ctx.stroke();
       oval(82, 58.4, 0.9, 1.1, 0, 0.26);
       oval(86, 58.4, 0.9, 1.1, 0, 0.26);
+      mat = M.WOOD;
     },
   });
+  mat = M.SLATE;
   // The monitor: a thin slab on a stand, its screen lit.
   box({ x0: 84.5, y0: 45, x1: 87.5, y1: 49, h0: 0.34, h1: 0.4, top: 0.4, shadow: false });
   box({ x0: 82.5, y0: 38, x1: 84.5, y1: 56, h0: 0.38, h1: 0.62, top: 0.3, side: 0.26 });
+  mat = 0; // the screen keeps the green phosphor glow
   quad([[82.5, 38.6, 0.41], [82.5, 55.4, 0.41], [82.5, 55.4, 0.6], [82.5, 38.6, 0.6]], paint(0.5, null, true), false);
+  mat = M.SLATE;
   // Desk lamp, bent over the papers.
   box({ x0: 85, y0: 34, x1: 88, y1: 37, h0: 0.34, h1: 0.36, top: 0.4, shadow: false });
   plane(0.58);
   line(86.5, 35.5, 78, 36, 0.6, 0.5);
   oval(77, 36, 2, 1.7, 0, 0.62);
+  mat = M.WARM;
   oval(77, 36, 1.1, 0.9, 0, 0.95, true);
+  mat = M.SLATE;
   flat();
   // Chair back, high enough to lean out over the seat.
   box({ x0: 58.6, y0: 45.6, x1: 60.4, y1: 52.4, h0: 0.21, h1: 0.47, top: 0.36 });
   // A shelf on the wall over the desk: books, a jar of pens, a little plant, a photo.
+  mat = M.WOOD;
   box({
     x0: 84.6, y0: 36, x1: FLOOR.x1, y1: 60, h0: 0.68, h1: 0.7, top: 0.52, side: 0.4, shadow: false,
     detail: () => {
-      for (let k = 0; k < 9; k++) rect(85, 37 + k * 1.15, 2.6, 1, 0.36 + hash(k, 41) * 0.5);
+      for (let k = 0; k < 9; k++) {
+        mat = spine(k + 20);
+        rect(85, 37 + k * 1.15, 2.6, 1, 0.36 + hash(k, 41) * 0.5);
+      }
+      mat = M.CREAM;
       oval(86.3, 50, 1, 1, 0, 0.6);
       for (const [dx, dy] of [[-0.6, -1.2], [0.5, -1.4], [0.2, 1.2]]) line(86.3, 50, 86.3 + dx, 50 + dy, 0.2, 0.85);
+      mat = M.TERRA;
       oval(86.3, 54.5, 1.3, 1.3, 0, 0.18);
+      mat = 0;
       for (let k = 0; k < 5; k++) { const a = k * 1.25; oval(86.3 + Math.cos(a), 54.5 + Math.sin(a), 0.9, 0.35, a, 0.56); }
+      mat = M.CREAM;
       rect(85.2, 57.2, 2.2, 1.8, 0.88);
+      mat = M.WOOD;
     },
   });
+  mat = 0;
 
   XF = CABINET_MOVE;
   // Low cabinet with a record player, on the east wall, a little way past the foot of the bed.
+  mat = M.WOOD;
   box({
     x0: 80, y0: 66, x1: FLOOR.x1, y1: 90, h1: 0.3, top: 0.5, side: 0.36,
     detail: () => {
+      mat = M.SLATE;
       rect(81.2, 68, 6, 7, 0.4);
       oval(84.2, 71.5, 2.6, 2.6, 0, 0.14);
+      mat = M.ROSE; // the record's label
       oval(84.2, 71.5, 0.8, 0.8, 0, 0.66);
+      mat = M.CREAM;
       line(86.4, 68.6, 85.4, 72.6, 0.3, 0.8);
-      for (let k = 0; k < 6; k++) rect(81.4 + k * 1, 77, 0.7, 5.5, 0.3 + hash(k, 31) * 0.5); // records
+      for (let k = 0; k < 6; k++) {
+        mat = spine(k + 40);
+        rect(81.4 + k * 1, 77, 0.7, 5.5, 0.3 + hash(k, 31) * 0.5); // records
+      }
+      mat = M.WOOD;
     },
   });
+  mat = 0;
 
   XF = null;
 
   // Tall bookshelf on the west wall below the nightstand, shelves facing the room.
+  mat = M.WOOD;
   box({
     x0: FLOOR.x0, y0: 84, x1: 32, y1: 108, h1: 0.74, top: 0.64, side: 0.48, // a little lighter, so it holds up in the dark
     detail: () => {
+      mat = M.CREAM;
       rect(27, 86, 4, 5, 0.75);
+      mat = M.TERRA;
       oval(29, 104, 1.5, 1.5, 0, 0.6);
+      mat = M.WOOD;
     },
   });
   {
@@ -889,7 +1054,9 @@ function drawRoom(
         const ht = 0.12 + hash(n, 12) * 0.08;
         if (hash(n, 13) > 0.1) {
           const y1 = Math.min(107.2, y + w - 0.15);
+          mat = spine(n);
           quad([[32, y, base], [32, y1, base], [32, y1, base + ht], [32, y, base + ht]], paint(0.5 + hash(n, 14) * 0.45, null), false);
+          mat = M.WOOD;
         }
         y += w;
         n++;
@@ -897,9 +1064,12 @@ function drawRoom(
     }
     marking = false;
   }
+  mat = 0;
 
   // A plant in the south-west, by the door wall: pot, then a spray of long leaves.
+  mat = M.TERRA;
   box({ x0: 46, y0: 113, x1: 53, y1: FLOOR.y1, h1: 0.22, top: 0.16, side: 0.42 });
+  mat = 0;
   plane(0.55);
   for (let k = 0; k < 11; k++) {
     const a = (k / 11) * Math.PI * 2 + hash(k, 9) + Math.sin(t * 0.6 + k * 1.3) * 0.04;
@@ -917,6 +1087,7 @@ function drawRoom(
     const w = FRAME.width;
     const y0 = FLOOR.y1 - d;
     const top = 0.9 * WALL_H;
+    mat = M.WOOD;
     // The posts, as their upright faces (their tops are too high for a flat top to record): the
     // lit front, and the sides in shade, the one facing the door opening a little lighter.
     marking = true;
@@ -933,6 +1104,7 @@ function drawRoom(
     quad([[DOOR.x0 - w, y0, top + 0.02], [DOOR.x1 + w, y0, top + 0.02], [DOOR.x1 + w, y0, top + 0.16], [DOOR.x0 - w, y0, top + 0.16]], paint(0.78, null));
     quad([[DOOR.x0, y0, top], [DOOR.x1, y0, top], [DOOR.x1, FLOOR.y1, top], [DOOR.x0, FLOOR.y1, top + 0.001]], paint(0.4, null), false);
     marking = false;
+    mat = 0;
   }
 
   // Dust drifting down the beam, lit as it goes.
@@ -941,7 +1113,7 @@ function drawRoom(
     const p = (m.at + t * m.speed) % 1;
     const h = m.hw * (1 - p);
     const drop = m.hw - h;
-    const x = m.xw + drop * SUN.dx + Math.sin(t * 0.8 + m.wob) * 0.8;
+    const x = sunOut(m.xw, drop) + Math.sin(t * 0.8 + m.wob) * 0.8;
     const y = FLOOR.y0 + drop * SUN.dy + Math.cos(t * 0.6 + m.wob) * 0.5;
     if (h * WALL_H < WATER_H) continue; // they settle on the water
     const [px, py] = project(x, y, h * WALL_H);
@@ -991,7 +1163,7 @@ export default function Room({ spots }: { spots: Spots }) {
     let screen: ImageData | null = null;
     let screen32 = new Uint32Array(0);
     let image: ImageData | null = null;
-    let levels = new Uint8Array(0);
+    let levels = new Uint16Array(0); // 16-bit: with the colour ramps there are more than 256 shades
     let hgt = new Float32Array(0); // each dot's surface height: -1 nothing, -0.5 a vertical side
     let alb = new Float32Array(0); // and its painted lightness, for finding edges
     let rim = new Float32Array(0);
@@ -1047,7 +1219,7 @@ export default function Room({ spots }: { spots: Spots }) {
       screen = ctx.createImageData(W * S, H * S);
       screen32 = new Uint32Array(screen.data.buffer);
       image = bctx.createImageData(W, H);
-      levels = new Uint8Array(W * H);
+      levels = new Uint16Array(W * H);
       hgt = new Float32Array(W * H);
       alb = new Float32Array(W * H);
       sprites[theme + S] ??= buildSprites(S, theme);
@@ -1061,7 +1233,7 @@ export default function Room({ spots }: { spots: Spots }) {
           const base = -edgeDistance(x + 0.5, y + 0.5, W, H) / (FADE * Math.min(W, H));
           const q = 3 / CELL_PX; // noise sizes were set for 3px dots; keep the blotches the same size on screen
           const wobble = (valueNoise(x, y, 14 * q, 1) - 0.5) * 1.1 + (valueNoise(x, y, 5 * q, 2) - 0.5) * 0.55 + (valueNoise(x, y, 2 * q, 3) - 0.5) * 0.25;
-          const e = Math.max(0, Math.min(1, base + wobble * Math.min(1, Math.max(0, 1.3 - base))));
+          const e = Math.max(0, Math.min(1, base + RIM_WOBBLE * wobble * Math.min(1, Math.max(0, 1.3 - base))));
           rim[y * W + x] = e * e * (3 - 2 * e);
           // Whether a dot survives is decided against its own random threshold, blended with the
           // ordered pattern, so the edge is scattered rather than a regular screen.
@@ -1432,7 +1604,7 @@ export default function Room({ spots }: { spots: Spots }) {
         const d = fy - FLOOR.y0;
         const hw = h / WALL_H + d / SUN.dy;
         if (d <= 0 || hw <= WIN.h0 || hw >= WIN.h1) return 0;
-        const xw = fx - (hw - h / WALL_H) * SUN.dx;
+        const xw = sunBack(fx, hw - h / WALL_H);
         if (xw <= wx0 || xw >= wx1 || Math.abs(xw - (WIN.x0 + WIN.x1) / 2) <= 0.7) return 0;
         const side = Math.min(1, (xw - wx0) / 1.2, (wx1 - xw) / 1.2);
         const slat = ((hw - WIN.h0) / SLAT) % 1;
@@ -1719,7 +1891,7 @@ export default function Room({ spots }: { spots: Spots }) {
               const d = fy - FLOOR.y0;
               const hw = h / WALL_H + d / SUN.dy; // where on the window the ray comes from, as a share of the wall
               if (d > 0 && hw > WIN.h0 && hw < WIN.h1) {
-                const xw = fx - (hw - h / WALL_H) * SUN.dx;
+                const xw = sunBack(fx, hw - h / WALL_H);
                 if (xw > wx0 && xw < wx1 && Math.abs(xw - (WIN.x0 + WIN.x1) / 2) > 0.7) {
                   // Soft at the sides, broken into stripes by the slats.
                   const side = Math.min(1, (xw - wx0) / 1.2, (wx1 - xw) / 1.2);
@@ -1773,7 +1945,7 @@ export default function Room({ spots }: { spots: Spots }) {
               // Near the top they sink back into shadow, so the rim fades gently and the eye stays
               // on the floor and furniture.
               const top = Math.max(0, Math.min(1, (up - 0.55) / 0.45));
-              L *= ox > 0 || oy > 0 ? (0.55 + 0.6 * up) * (1 - 0.35 * top * top * (3 - 2 * top)) : 0.72;
+              L *= ox > 0 || oy > 0 ? WALL_BRIGHT * (0.55 + 0.6 * up) * (1 - 0.35 * top * top * (3 - 2 * top)) : 0.72;
             } else {
               let cast = 0;
               for (let k = 1; k <= 3; k++) {
@@ -1886,6 +2058,7 @@ export default function Room({ spots }: { spots: Spots }) {
                   if (dim) hoverPiece = true; // settled to one common level once the rim is applied
                   if (hmapFurn(i, j) || sp.id === "visitors") {
                     clickable = true;
+                    if (theme === "dark") L *= 1 + CLICK_LIFT; // the pieces you can open sit a little brighter
                     glitterScale = sp.id === "work" ? GLITTER.desk : 1;
                   }
                   else if (theme === "dark") L = L * (1 + 0.45 * spotGlow) + 0.06 * spotGlow;
@@ -2001,6 +2174,12 @@ export default function Room({ spots }: { spots: Spots }) {
           // like a second ink (dithered on a pattern of its own, so it doesn't line up with the shading).
           const throughWater = theme === "light" && hash(x * 0.71 + 3.1, y * 1.37 + 7.3) < LIGHT_SEE.through;
           if (wet && k0 > 0 && !throughWater) k += WATER_BASE;
+          else if (k0 > 0 && theme === "dark") {
+            // Out of the water: the shade in the colour of whatever was painted here.
+            const b = src[p + 2];
+            const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
+            if (m > 0 && m <= MAT_RAMPS.length) k = MAT_BASE + (m - 1) * LEVELS + k0;
+          }
           levels[i] = k;
           const col = PALETTE[k];
           out[o] = col[0];
