@@ -218,3 +218,59 @@ body {
   mix-blend-mode: multiply;
   opacity: 0.18;
 }
+
+/* Room — looking down into a sunlit room on the pond's dot screen (components/Room.tsx).
+   Its rim dissolves into the page like the pond's; the bloom is the warm glow of the sun. */
+.room canvas {
+  image-rendering: pixelated;
+}
+
+.room-bloom {
+  filter: blur(10px);
+  mix-blend-mode: screen;
+  opacity: 0.2;
+}
+/* On paper the glow darkens rather than lights, as the pond's does. */
+/* On paper the glow darkens rather than lights, as the pond's does. */
+:root.light .room-bloom {
+  mix-blend-mode: multiply;
+  opacity: 0.12;
+}
+
+/* The cue that follows the pointer over something in the room you can open. */
+.room-label {
+  /* A faint, blurred backing that fades out at its edges, so the label reads over anything
+     without a hard box. */
+  /* Wide padding, so the fade has room to finish well inside the box: the mask reaches nothing at
+     every edge (closest-side), so neither the blur nor the colour ever shows a clipped edge. */
+  padding: 14px 34px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--background) 55%, transparent), transparent 75%);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
+  color: #fff;
+  font-family: var(--font-mono, ui-monospace), monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  /* No box behind it: a soft shadow keeps it legible over the bright furniture. */
+  text-shadow: 0 0 4px var(--background), 0 0 8px var(--background);
+  transition: opacity 150ms ease;
+}
+.room-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.room-label-row[hidden] {
+  display: none;
+}
+.room-label-row svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: #fff;
+  filter: drop-shadow(0 0 3px var(--background));
+}

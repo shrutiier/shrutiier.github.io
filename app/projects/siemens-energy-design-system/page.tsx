@@ -1,7 +1,10 @@
-import BackLink from "@/components/BackLink";
+// import BackLink from "@/components/BackLink"; // the back link went to the old homepage; breadcrumbs replace it
+import Breadcrumbs from "@/components/Breadcrumbs";
 import Footer from "@/components/Footer";
 import RevealOnScroll from "@/components/RevealOnScroll";
 import ThemedVideo from "@/components/ThemedVideo";
+// import ThemeToggle from "@/components/ThemeToggle";
+import ThemeSwitch from "@/components/ThemeSwitch";
 import { getImagePath } from "@/utils/getImagePath";
 
 const asset = (name: string) => getImagePath(`/projects/siemens-energy-design-system/${name}`);
@@ -12,18 +15,24 @@ export default function ProjectPage() {
       <RevealOnScroll />
       <div className="flex-1 flex flex-col page-column">
         <div className="flex flex-col pt-32">
-          <BackLink />
+          {/* <BackLink /> */}
+          <Breadcrumbs trail={[{ label: "Home", href: "/" }, { label: "Work", href: "/work" }, { label: "NOEDRA Design system" }]} className="mb-6" />
 
-          <section className="mb-2 w-full">
-            <p className="uppercase tracking-widest text-sm text-muted-foreground font-mono">
-              FISTUDIOZ / UX Designer / 2026
+          {/* A design system lives in both themes, so this page (alone, for now) can be switched. */}
+          <section className="mb-2 flex w-full items-center justify-between gap-4">
+            <p className="text-[14px] text-muted-foreground">
+              FISTUDIOZ · UX Designer · 2026
             </p>
+            {/* <ThemeToggle /> — replaced by the segmented switch beside the title */}
           </section>
 
           <section className="mb-12 w-full reveal" data-reveal>
-            <h1 className="text-2xl md:text-3xl font-semibold text-foreground mb-6">
-              NOEDRA Design system
-            </h1>
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+              <h1 className="text-2xl md:text-3xl font-semibold text-foreground">
+                NOEDRA Design system
+              </h1>
+              <ThemeSwitch />
+            </div>
             <p className="text-muted-foreground leading-relaxed">
               Building a shared design foundation for Siemens Energy&apos;s digital grid products,
               supporting multiple products with reusable components, data visualization patterns,

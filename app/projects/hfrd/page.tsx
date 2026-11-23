@@ -1,4 +1,5 @@
-import BackLink from "@/components/BackLink";
+// import BackLink from "@/components/BackLink"; // the back link went to the old homepage; breadcrumbs replace it
+import Breadcrumbs from "@/components/Breadcrumbs";
 import Footer from "@/components/Footer";
 import RevealOnScroll from "@/components/RevealOnScroll";
 
@@ -10,11 +11,12 @@ export default function ProjectPage() {
       <div className="flex-1 flex flex-col page-column">
         <div className="flex flex-col pt-32">
           {/* Meta Info */}
-          <BackLink />
+          {/* <BackLink /> */}
+          <Breadcrumbs trail={[{ label: "Home", href: "/" }, { label: "Work", href: "/work" }, { label: "Human Factors Research & Design" }]} className="mb-6" />
 
           <section className="mb-2 w-full">
-            <p className="uppercase tracking-widest text-sm text-muted-foreground font-mono">
-              Human Factors Research &amp; Design / UX Designer / 2024
+            <p className="text-[14px] text-muted-foreground">
+              Human Factors Research &amp; Design · UX Designer · 2024
             </p>
           </section>
 

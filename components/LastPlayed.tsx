@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Music } from "lucide-react";
 import { FALLBACK_TRACK, LASTFM_API_KEY, LASTFM_USER } from "@/utils/siteConfig";
 
-type Track = {
+export type Track = {
   title: string;
   artist: string;
   url: string;
@@ -40,13 +40,14 @@ function parseTrack(payload: unknown): Track | null {
 }
 
 /**
- * The last track scrobbled to Last.fm, linking out to it.
+ * The last track scrobbled to Last.fm, kept fresh while the page is open (shared by the
+ * homepage's line and the room's record player).
  *
  * Last.fm's read API is CORS-enabled, so this works straight from the browser and
  * needs no server — which matters, because the site is a static export. A failed
  * request leaves whatever was already showing rather than blanking the line.
  */
-export default function LastPlayed() {
+export function useLastPlayed() {
   // Start empty when Last.fm can answer, so the real track is the first thing shown
   // rather than the fallback flashing on every load. With no key there is nothing to
   // wait for, so the fallback goes up immediately.
@@ -98,6 +99,12 @@ export default function LastPlayed() {
     };
   }, []);
 
+  return track;
+}
+
+/** The last track scrobbled to Last.fm, linking out to it. */
+export default function LastPlayed() {
+  const track = useLastPlayed();
   if (!track) return null;
 
   const full = track.artist ? `${track.title} — ${track.artist}` : track.title;

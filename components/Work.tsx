@@ -1,40 +1,12 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
+import { PROJECTS } from "@/lib/projects";
 
 // Gap between one project appearing and the next.
 const STAGGER_MS = 120;
 
 export default function Work() {
-  const projects = [
-    {
-      title: "NOEDRA Design system",
-      description: "Design system for energy operation platforms",
-      role: "UX Designer",
-      year: 2026,
-      href: "/projects/siemens-energy-design-system",
-    },
-    {
-      title: "Tymli Health",
-      description: "Health records for doctors and patients",
-      role: "UX Designer",
-      year: 2025,
-      href: "/projects/tymli-health",
-    },
-    {
-      title: "NICMAR Online",
-      description: "Accessible platform for NICMAR Online",
-      role: "UX Designer",
-      year: 2025,
-      href: "/projects/nicmar",
-    },
-    {
-      title: "Human Factors Research & Design",
-      description: "A clearer web presence",
-      role: "UX Designer",
-      year: 2024,
-      href: "/projects/hfrd",
-    },
-  ];
+  const projects = PROJECTS;
 
   return (
     <section className="w-full">

@@ -1,5 +1,6 @@
 import AlphaVideo from "@/components/AlphaVideo";
-import BackLink from "@/components/BackLink";
+// import BackLink from "@/components/BackLink"; // the back link went to the old homepage; breadcrumbs replace it
+import Breadcrumbs from "@/components/Breadcrumbs";
 import Footer from "@/components/Footer";
 import RevealOnScroll from "@/components/RevealOnScroll";
 import { getImagePath } from "@/utils/getImagePath";
@@ -13,11 +14,12 @@ export default function ProjectPage()  {
       <div className="flex-1 flex flex-col page-column">
         <div className="flex flex-col pt-32">
           {/* Meta Info */}
-          <BackLink />
+          {/* <BackLink /> */}
+          <Breadcrumbs trail={[{ label: "Home", href: "/" }, { label: "Work", href: "/work" }, { label: "NICMAR Online" }]} className="mb-6" />
 
           <section className="mb-2 w-full">
-            <p className="uppercase tracking-widest text-sm text-muted-foreground font-mono">
-              FISTUDIOZ / UX Designer / 2025
+            <p className="text-[14px] text-muted-foreground">
+              FISTUDIOZ · UX Designer · 2025
             </p>
           </section>
 
@@ -121,7 +123,7 @@ export default function ProjectPage()  {
                 href="https://www.nicmaronline.com/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline hover:text-foreground/60"
+                className="underline underline-offset-4 transition-colors hover:text-accent-muted"
               >
                 here
               </a>

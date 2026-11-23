@@ -112,30 +112,37 @@ type Scheme = { palette: RGB[]; background: RGB; light: boolean };
  * (the shaded flank) to lightest (the sunlit back), and these are appended to the palette after
  * the LEVELS water tones: a cell's level is LEVELS + KOI_STEPS * kind + step.
  */
-const KOI_STEPS = 6;
-const KOI: RGB[][] = [
+export const KOI_STEPS = 6;
+export const KOI: RGB[][] = [
   [[118, 138, 182], [160, 177, 212], [204, 215, 236], [234, 240, 250], [250, 252, 255], [255, 255, 255]], // showa: white patches, cool-shadowed
   [[140, 0, 16], [190, 0, 20], [232, 6, 26], [255, 24, 30], [255, 52, 38], [255, 88, 62]], // showa: vivid red patches
   [[6, 6, 8], [14, 14, 18], [24, 24, 30], [36, 36, 44], [52, 52, 62], [74, 74, 86]], // showa: sumi, lacquer black
   [[176, 60, 0], [222, 96, 0], [252, 132, 0], [255, 164, 0], [255, 190, 12], [255, 216, 64]], // golden ogon: saturated orange-gold
+  [[150, 52, 92], [194, 82, 126], [230, 116, 160], [246, 150, 186], [255, 182, 208], [255, 212, 228]], // sakura: soft pink
+  [[140, 116, 0], [188, 160, 0], [226, 200, 16], [244, 224, 56], [252, 238, 108], [255, 248, 168]], // kigoi: lemon yellow
 ];
 // The same koi seen at night: a little dimmer, so they glow in the dark pond rather than glare,
 // and the sumi lifted to a deep blue-grey, since true black would vanish into the dark water.
-const KOI_DARK: RGB[][] = [
+export const KOI_DARK: RGB[][] = [
   KOI[0].map((c) => c.map((v) => Math.round(v * 0.86)) as RGB),
   KOI[1].map((c) => c.map((v) => Math.round(v * 0.9)) as RGB),
   [[22, 24, 32], [32, 35, 46], [44, 48, 62], [58, 63, 80], [76, 82, 100], [98, 105, 124]],
   KOI[3].map((c) => c.map((v) => Math.round(v * 0.9)) as RGB),
+  KOI[4].map((c) => c.map((v) => Math.round(v * 0.88)) as RGB),
+  KOI[5].map((c) => c.map((v) => Math.round(v * 0.88)) as RGB),
 ];
 
 // Which koi colour a fish pixel is, carried in the blue channel of the fish canvas (whose red
 // channel is brightness). Tags are 60
 // apart so a blended edge still rounds to the right colour.
-const KOI_WHITE = 40, KOI_RED = 100, KOI_SUMI = 160, KOI_GOLD = 220;
-const koiKindOf = (tag: number) => Math.max(0, Math.min(3, Math.round((tag - KOI_WHITE) / 60)));
+// Pink sits just above gold at 250 and yellow just below white at 8: each is only ever a whole
+// fish with no patches, so they never blend into their neighbours.
+const KOI_WHITE = 40, KOI_RED = 100, KOI_SUMI = 160, KOI_GOLD = 220, KOI_PINK = 250, KOI_YELLOW = 8;
+export const koiKindOf = (tag: number) =>
+  tag >= 236 ? 4 : tag <= 22 ? 5 : Math.max(0, Math.min(3, Math.round((tag - KOI_WHITE) / 60)));
 // The brightness each colour is painted at, in both themes. In the dark pond these are the only
 // difference between them; in light mode the painted brightness over this is the flank shading.
-const KOI_LUM = [1, 0.72, 0.5, 0.8];
+const KOI_LUM = [1, 0.72, 0.5, 0.8, 0.85, 0.9];
 const KOI_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const;
 
 // In the light scheme, shadows pull the water towards this brightness instead of darkening it.
@@ -166,7 +173,7 @@ type Point = { x: number; y: number };
 
 type Patch = { at: number; side: number; r: number; kind?: number };
 
-type Fish = {
+export type Fish = {
   path: Point[]; // where the head has been, newest first; the body follows this exact path
   spine: Point[]; // the body as drawn: the path, with the swimming wave added
   heading: number;
@@ -203,10 +210,16 @@ type Pad = { x: number; y: number; vx: number; vy: number; angle: number; spin: 
 // Golden Ogon: orange-gold all over, no markings, with long flowing fins.
 // The dark pond only has greens, so white reads as the brightest, gold and red as mid tones
 // and sumi as the deepest.
-type Variety = "showa" | "ogon";
+// The room has a few more:
+// Tancho: white with a single red spot on the head.
+// Kigoi: lemon yellow all over.
+// Sakura: soft pink all over, with long flowing fins like the ogon's.
+export type Variety = "showa" | "ogon" | "tancho" | "kigoi" | "sakura";
+/** What moveHead and layBody need: a fish's trail, body and swimming wave. */
+export type SwimBody = Pick<Fish, "path" | "spine" | "heading" | "length" | "swim" | "beat" | "phase">;
 
 // On the white body: red first, then sumi over it, as it lies on the real fish.
-const SHOWA: Patch[] = [
+export const SHOWA: Patch[] = [
   { at: 0.07, side: 0.05, r: 0.9, kind: 1 },
   { at: 0.3, side: 0.15, r: 1.35, kind: 1 },
   { at: 0.52, side: 0.25, r: 0.95, kind: 1 },
@@ -218,7 +231,8 @@ const SHOWA: Patch[] = [
   { at: 0.62, side: 0.3, r: 0.6, kind: 2 },
   { at: 0.8, side: 0, r: 0.5, kind: 2 },
 ];
-const KOI_TAGS = [KOI_WHITE, KOI_RED, KOI_SUMI, KOI_GOLD];
+export const TANCHO: Patch[] = [{ at: 0.1, side: 0, r: 0.8, kind: 1 }];
+const KOI_TAGS = [KOI_WHITE, KOI_RED, KOI_SUMI, KOI_GOLD, KOI_PINK, KOI_YELLOW];
 
 // Dark speckles along each koi's back, placed along the body (0 = nose, 1 = tail) and across it.
 function speckles(rand: () => number): Patch[] {
@@ -706,10 +720,13 @@ function ribbon(
 }
 
 /** Draws a fish as brightness (red channel) and coverage (alpha). */
-function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
+export function drawFish(ctx: CanvasRenderingContext2D, f: Pick<Fish, "spine" | "phase" | "length" | "width" | "variety" | "patches">) {
   // Brightness in red/green, koi colour tag in blue (see KOI_WHITE).
-  const ogon = f.variety === "ogon";
-  const kind = ogon ? KOI_GOLD : KOI_WHITE;
+  const sakura = f.variety === "sakura";
+  const kigoi = f.variety === "kigoi";
+  // Ogon and sakura share the long fins and the metallic sheen.
+  const ogon = f.variety === "ogon" || sakura;
+  const kind = sakura ? KOI_PINK : kigoi ? KOI_YELLOW : ogon ? KOI_GOLD : KOI_WHITE;
   const shade = (l: number, a = 1, tag = kind) => { const v = Math.round(Math.max(0, Math.min(1, l)) * 255); return `rgba(${v},${v},${tag},${a})`; };
   const s = f.spine;
   const n = s.length;
@@ -720,7 +737,7 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
   const ta = dirAt(n - 1) + Math.PI;
   const swing = Math.sin(f.phase * 1.2) * 0.32;
   const tl = f.length * 0.36;
-  const tone = ogon ? KOI_LUM[3] : KOI_LUM[0];
+  const tone = sakura ? KOI_LUM[4] : kigoi ? KOI_LUM[5] : ogon ? KOI_LUM[3] : KOI_LUM[0];
   // A flowing tail: one veil that carries on the body's swimming wave, so it trails behind and
   // ripples a beat late, softly split into two lobes towards the end.
   const tailTone = (ogon ? 0.85 : 0.95) * tone;
@@ -758,7 +775,7 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
         Math.PI * 2,
       );
       ctx.fill();
-      if (!ogon && idx === 3) {
+      if (f.variety === "showa" && idx === 3) {
         // Showa's black fin bases (motoguro).
         ctx.fillStyle = shade(KOI_LUM[2], 0.8, KOI_SUMI);
         ctx.beginPath();
@@ -862,6 +879,93 @@ function drawWake(ctx: CanvasRenderingContext2D, f: Fish) {
       prev = q;
     }
   }
+}
+
+// Move the head and record where it went. The body is laid along that trail, so every part
+// of the fish passes through the same water the head did, the way a real fish swims.
+export function moveHead(f: SwimBody, x: number, y: number) {
+  const path = f.path;
+  if (Math.hypot(path[0].x - path[1].x, path[0].y - path[1].y) >= f.length * 0.02) path.unshift({ x, y });
+  else path[0] = { x, y };
+  // Forget the trail beyond the tail.
+  let total = 0;
+  for (let k = 1; k < path.length; k++) {
+    total += Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
+    if (total > f.length * 1.3 && k > 2) { path.length = k + 1; break; }
+  }
+}
+
+// Lay the body along the trail, then add the swimming wave: barely there at the head,
+// growing towards the tail, and travelling backwards along the body.
+export function layBody(f: SwimBody) {
+  const spacing = f.length / (SEGMENTS - 1);
+  const line: Point[] = [{ ...f.path[0] }];
+  let prevPt = f.path[0];
+  let k = 1;
+  let need = spacing;
+  while (line.length < SEGMENTS) {
+    if (k < f.path.length) {
+      const next = f.path[k];
+      const d = Math.hypot(next.x - prevPt.x, next.y - prevPt.y);
+      if (d >= need && d > 0) {
+        const t = need / d;
+        prevPt = { x: prevPt.x + (next.x - prevPt.x) * t, y: prevPt.y + (next.y - prevPt.y) * t };
+        line.push(prevPt);
+        need = spacing;
+      } else {
+        need -= d;
+        prevPt = next;
+        k++;
+      }
+    } else {
+      // Trail ran out (just spawned or just dropped): carry straight on behind.
+      const a = line[line.length - 2] ?? { x: prevPt.x + Math.cos(f.heading), y: prevPt.y + Math.sin(f.heading) };
+      const b = line[line.length - 1];
+      const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      prevPt = { x: b.x + ((b.x - a.x) / d) * need, y: b.y + ((b.y - a.y) / d) * need };
+      line.push(prevPt);
+      need = spacing;
+    }
+  }
+  // A koi's head and shoulders are stiff; only the back half really bends. Pull the front of
+  // the body towards a straight line out behind the head, fading out just past halfway,
+  // so it curves like a fish rather than winding through the trail like a snake.
+  const hx = line[0].x - line[2].x;
+  const hy = line[0].y - line[2].y;
+  const hd = Math.hypot(hx, hy) || 1;
+  for (let i = 1; i < SEGMENTS; i++) {
+    const t = i / (SEGMENTS - 1);
+    const w = 0.65 * Math.pow(Math.max(0, 1 - t / 0.58), 1.2);
+    line[i] = {
+      x: line[i].x + (line[0].x - (hx / hd) * spacing * i - line[i].x) * w,
+      y: line[i].y + (line[0].y - (hy / hd) * spacing * i - line[i].y) * w,
+    };
+  }
+  // And no joint bends further than a koi's body can: in a sharp turn the tail swings
+  // wide behind instead of tracing every coil of the trail.
+  for (let i = 2; i < SEGMENTS; i++) {
+    const prevA = Math.atan2(line[i - 1].y - line[i - 2].y, line[i - 1].x - line[i - 2].x);
+    const a = Math.atan2(line[i].y - line[i - 1].y, line[i].x - line[i - 1].x);
+    const bend = angleDiff(prevA, a);
+    const max = 0.19;
+    if (Math.abs(bend) > max) {
+      const na = prevA + Math.sign(bend) * max;
+      line[i] = { x: line[i - 1].x + Math.cos(na) * spacing, y: line[i - 1].y + Math.sin(na) * spacing };
+    }
+  }
+  f.spine = line.map((p, i) => {
+    const t = i / (SEGMENTS - 1);
+    const a = line[Math.max(0, i - 1)];
+    const b = line[Math.min(SEGMENTS - 1, i + 1)];
+    const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / d;
+    const ny = (b.x - a.x) / d;
+    const ramp = Math.min(1, Math.max(0, (t - 0.15) / 0.85));
+    const amp = f.length * (0.007 + 0.048 * Math.pow(ramp * ramp * (3 - 2 * ramp), 1.5)) * f.swim;
+    const off = amp * Math.sin(f.beat - 4.6 * t); // under one wave along the body: a tail sweep, not a slither
+    return { x: p.x + nx * off, y: p.y + ny * off };
+  });
+  f.phase = f.beat;
 }
 
 export default function Pond() {
@@ -1020,93 +1124,6 @@ export default function Pond() {
       const t = cur;
       cur = prev;
       prev = t;
-    };
-
-    // Move the head and record where it went. The body is laid along that trail, so every part
-    // of the fish passes through the same water the head did, the way a real fish swims.
-    const moveHead = (f: Fish, x: number, y: number) => {
-      const path = f.path;
-      if (Math.hypot(path[0].x - path[1].x, path[0].y - path[1].y) >= f.length * 0.02) path.unshift({ x, y });
-      else path[0] = { x, y };
-      // Forget the trail beyond the tail.
-      let total = 0;
-      for (let k = 1; k < path.length; k++) {
-        total += Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
-        if (total > f.length * 1.3 && k > 2) { path.length = k + 1; break; }
-      }
-    };
-
-    // Lay the body along the trail, then add the swimming wave: barely there at the head,
-    // growing towards the tail, and travelling backwards along the body.
-    const layBody = (f: Fish) => {
-      const spacing = f.length / (SEGMENTS - 1);
-      const line: Point[] = [{ ...f.path[0] }];
-      let prevPt = f.path[0];
-      let k = 1;
-      let need = spacing;
-      while (line.length < SEGMENTS) {
-        if (k < f.path.length) {
-          const next = f.path[k];
-          const d = Math.hypot(next.x - prevPt.x, next.y - prevPt.y);
-          if (d >= need && d > 0) {
-            const t = need / d;
-            prevPt = { x: prevPt.x + (next.x - prevPt.x) * t, y: prevPt.y + (next.y - prevPt.y) * t };
-            line.push(prevPt);
-            need = spacing;
-          } else {
-            need -= d;
-            prevPt = next;
-            k++;
-          }
-        } else {
-          // Trail ran out (just spawned or just dropped): carry straight on behind.
-          const a = line[line.length - 2] ?? { x: prevPt.x + Math.cos(f.heading), y: prevPt.y + Math.sin(f.heading) };
-          const b = line[line.length - 1];
-          const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-          prevPt = { x: b.x + ((b.x - a.x) / d) * need, y: b.y + ((b.y - a.y) / d) * need };
-          line.push(prevPt);
-          need = spacing;
-        }
-      }
-      // A koi's head and shoulders are stiff; only the back half really bends. Pull the front of
-      // the body towards a straight line out behind the head, fading out just past halfway,
-      // so it curves like a fish rather than winding through the trail like a snake.
-      const hx = line[0].x - line[2].x;
-      const hy = line[0].y - line[2].y;
-      const hd = Math.hypot(hx, hy) || 1;
-      for (let i = 1; i < SEGMENTS; i++) {
-        const t = i / (SEGMENTS - 1);
-        const w = 0.65 * Math.pow(Math.max(0, 1 - t / 0.58), 1.2);
-        line[i] = {
-          x: line[i].x + (line[0].x - (hx / hd) * spacing * i - line[i].x) * w,
-          y: line[i].y + (line[0].y - (hy / hd) * spacing * i - line[i].y) * w,
-        };
-      }
-      // And no joint bends further than a koi's body can: in a sharp turn the tail swings
-      // wide behind instead of tracing every coil of the trail.
-      for (let i = 2; i < SEGMENTS; i++) {
-        const prevA = Math.atan2(line[i - 1].y - line[i - 2].y, line[i - 1].x - line[i - 2].x);
-        const a = Math.atan2(line[i].y - line[i - 1].y, line[i].x - line[i - 1].x);
-        const bend = angleDiff(prevA, a);
-        const max = 0.19;
-        if (Math.abs(bend) > max) {
-          const na = prevA + Math.sign(bend) * max;
-          line[i] = { x: line[i - 1].x + Math.cos(na) * spacing, y: line[i - 1].y + Math.sin(na) * spacing };
-        }
-      }
-      f.spine = line.map((p, i) => {
-        const t = i / (SEGMENTS - 1);
-        const a = line[Math.max(0, i - 1)];
-        const b = line[Math.min(SEGMENTS - 1, i + 1)];
-        const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        const nx = -(b.y - a.y) / d;
-        const ny = (b.x - a.x) / d;
-        const ramp = Math.min(1, Math.max(0, (t - 0.15) / 0.85));
-        const amp = f.length * (0.007 + 0.048 * Math.pow(ramp * ramp * (3 - 2 * ramp), 1.5)) * f.swim;
-        const off = amp * Math.sin(f.beat - 4.6 * t); // under one wave along the body: a tail sweep, not a slither
-        return { x: p.x + nx * off, y: p.y + ny * off };
-      });
-      f.phase = f.beat;
     };
 
     const translateFish = (f: Fish, dx: number, dy: number) => {
