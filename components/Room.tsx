@@ -119,8 +119,9 @@ const MATERIALS: Record<string, [number, [number, RGB][]]> = {
   // golden wood   [[0, [6, 4, 2]], [0.25, [30, 18, 8]], [0.5, [80, 48, 20]], [0.75, [168, 110, 52]], [1, [240, 206, 150]]]
   // dark walnut   [[0, [5, 3, 2]], [0.25, [24, 15, 10]], [0.5, [58, 37, 24]], [0.75, [112, 76, 52]], [1, [190, 156, 126]]]
   // green-black umber [[0, [4, 4, 2]], [0.25, [23, 20, 12]], [0.5, [56, 49, 31]], [0.75, [112, 99, 67]], [1, [192, 180, 142]]]
-  // Now between the two: the umber warmed back with a little red.
-  WOOD: [1, [[0, [5, 4, 2]], [0.25, [26, 18, 11]], [0.5, [64, 43, 29]], [0.75, [124, 88, 62]], [1, [202, 168, 138]]]],
+  // warm red-umber [[0, [5, 4, 2]], [0.25, [26, 18, 11]], [0.5, [64, 43, 29]], [0.75, [124, 88, 62]], [1, [202, 168, 138]]]
+  // Now a greyish brown (taupe), muted to sit with the sage walls.
+  WOOD: [1, [[0, [5, 4, 4]], [0.25, [26, 22, 19]], [0.5, [64, 56, 49]], [0.75, [124, 111, 100]], [1, [204, 192, 180]]]],
   LINEN: [2, [[0, [4, 5, 9]], [0.25, [18, 22, 38]], [0.5, [46, 58, 100]], [0.75, [102, 124, 186]], [1, [200, 214, 250]]]],
   TERRA: [3, [[0, [8, 4, 2]], [0.25, [38, 14, 8]], [0.5, [100, 38, 20]], [0.75, [192, 90, 52]], [1, [250, 186, 146]]]],
   GINGER: [4, [[0, [8, 5, 1]], [0.25, [40, 20, 4]], [0.5, [110, 56, 8]], [0.75, [214, 124, 36]], [1, [255, 214, 150]]]],
@@ -132,8 +133,9 @@ const MATERIALS: Record<string, [number, [number, RGB][]]> = {
   // warm cream [[0, [8, 7, 4]], [0.25, [44, 39, 27]], [0.5, [112, 100, 72]], [0.75, [190, 174, 134]], [1, [248, 238, 208]]]
   // soft grey  [[0, [6, 6, 6]], [0.25, [38, 38, 37]], [0.5, [100, 100, 98]], [0.75, [176, 176, 172]], [1, [238, 238, 234]]]
   // soft ochre [[0, [8, 6, 2]], [0.25, [46, 35, 12]], [0.5, [122, 92, 30]], [0.75, [200, 158, 66]], [1, [248, 226, 160]]]
-  // Now a bright yellow (still seen at WALL_OPACITY).
-  PLASTER: [10, [[0, [9, 7, 1]], [0.25, [58, 46, 6]], [0.5, [152, 120, 12]], [0.75, [238, 200, 38]], [1, [255, 242, 150]]]],
+  // bright yellow [[0, [9, 7, 1]], [0.25, [58, 46, 6]], [0.5, [152, 120, 12]], [0.75, [238, 200, 38]], [1, [255, 242, 150]]]
+  // Now a muted sage: calm and modern, quiet beside the brown furniture (still seen at WALL_OPACITY).
+  PLASTER: [10, [[0, [5, 7, 6]], [0.25, [30, 38, 34]], [0.5, [80, 98, 88]], [0.75, [150, 172, 158]], [1, [222, 236, 226]]]],
   BOARDS: [11, [[0, [4, 4, 4]], [0.25, [20, 19, 18]], [0.5, [50, 46, 43]], [0.75, [100, 93, 87]], [1, [182, 172, 162]]]], // the floor: dark ash, apart from the walls and furniture
   MUSTARD: [9, [[0, [8, 6, 1]], [0.25, [36, 28, 4]], [0.5, [96, 74, 8]], [0.75, [196, 154, 30]], [1, [250, 226, 140]]]],
 };
@@ -349,7 +351,7 @@ function clearance(x: number, y: number) {
 // room units, for surfaces above `minH`) and the boxes the pointer is tested against, each at the
 // height it sits at, since the lens shifts taller things outwards.
 export type SpotId = "work" | "music" | "visitors" | "theme" | "about";
-const CELL_PX = 2.4; // CSS pixels per dot (the pond's are 4)
+const CELL_PX = 2; // CSS pixels per dot (the pond's are 4; was 2.4)
 // Glitter: the share of dots that twinkle at once along a hoverable piece's edges, inside it, and
 // on the rest of the furniture; how bright a glint is; and how many times a second they move on.
 const GLITTER = { edge: 0.07, inside: 0.004, other: 0.0015, desk: 0.65, strength: 0.42, rate: 5 }; // desk: its share, since its many edges glint more
@@ -359,7 +361,7 @@ const HOVER_LEVEL = 0.16; // the brightness every hovered piece settles to, so i
 const EXPOSURE = 1.16;
 const EXPOSURE_LIFT = 0.025;
 const WALL_BRIGHT = 1; // (tried 1.15 and 1.3; opacity is WALL_OPACITY now) the walls' brightness overall: scales every shade of them alike, so their dark-to-light run keeps its shape
-const SUN_BRIGHT = 1.6; // how bright the window's light falls on the floor and water (1 as it was)
+const SUN_BRIGHT = 1.9; // how bright the window's light falls on the floor and water (1 as it was, then 1.3, 1.6)
 const CLICK_LIFT = 0.28; // how much brighter the pieces you can click sit at rest, against the rest of the furniture
 const DOOR_REST = 0.36; // how much the door is lifted out of the dark rim at rest, at night
 const IDLE_GLOW = 0.55; // how much a clickable part glows when not hovered (1 when it is)
