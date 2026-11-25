@@ -1,5 +1,5 @@
 import Link from "next/link";
-// import ThemeToggle from "./ThemeToggle"; // light mode is off for now; NOEDRA has its own switch
+import ThemeToggle from "./ThemeToggle";
 import LastPlayed from "./LastPlayed";
 import VisitorCount from "./VisitorCount";
 
@@ -52,7 +52,7 @@ export default function Footer({ showStatus = false }: { showStatus?: boolean })
             Behance
           </Link>
           */}
-          {/* <ThemeToggle /> — light mode is off for now; the NOEDRA page has its own switch */}
+          <ThemeToggle />
         </div>
       </div>
     </footer>

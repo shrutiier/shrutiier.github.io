@@ -269,6 +269,11 @@ body {
   white-space: pre-line;
   line-height: 1.5;
 }
+/* On paper: dark ink text with a paper-coloured halo, since white text vanished over the pale room. */
+:root.light .room-label,
+:root.light .room-label-row svg {
+  color: var(--foreground);
+}
 .room-label-row[hidden] {
   display: none;
 }

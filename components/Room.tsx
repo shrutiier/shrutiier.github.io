@@ -91,16 +91,36 @@ const INK = { paper: 0.8, deep: 0.04, gamma: 1.05 };
 // Light mode's furniture: the brightness that prints as bare paper and the one that takes the
 // deepest ink (a wider spread than the room's, so the pieces have more shading), and how strong
 // the ink outlines are (1 none; the night's are 0.62).
-const FURN_INK = { paper: 1.08, deep: 0.08 };
-const LIGHT_OUTLINE = 0.82;
+const FURN_INK = { paper: 1.3, deep: 0.1 }; // (paper was 1.08: more ink now, so the pieces print deeper)
+const LIGHT_OUTLINE = 0.5; // (was 0.82, then 0.66: stronger now, so the small things' edges print)
+// Light mode's furniture contrast: its ink is stretched round the middle by this much, and darkened
+// a little overall (lift), so each piece runs through more of the greens instead of a few pale ones.
+const FURN_CONTRAST = { gain: 1.5, lift: 0.16 }; // (was 1.7, 0.12, then 1.35, 0.08, which washed everything out)
+// Monochrome light mode: extra ink (or less, below 0) for each material, by id, so they read apart.
+// wood 1, linen 2, terra 3, ginger 4, warm 5, rose 6, slate 7, cream 8, mustard 9, walls 10, floor 11.
+// Coloured things print deeper than the wood, the lamp's glow and cream paler, so a book or a record stands out.
+const MONO_TONE: Record<number, number> = { 0: 0.04, 2: 0.42, 3: 0.46, 4: 0.34, 5: -0.2, 6: 0.4, 7: 0.04, 8: -0.18, 9: 0.3 };
+// (Was 0: 0.36, which printed the plant too dark, and 7: 0.38, then 0.16, which sank the record
+// player's grey body into its black record.)
+const MONO_ON_WALL = 0.32; // the extra depth for what hangs on the walls
+const LIGHT_GLINT = 1.6; // how strongly a glint shows on paper, against the glitter's strength
+// (Then away from the wood's shade, paler on deep sides, which washed them out:
+// { 0: 0.3, 2: 0.34, 3: 0.38, 4: 0.26, 5: 0.22, 6: 0.32, 7: 0.3, 8: 0.24, 9: 0.26 }.)
+// (First a plain shift, deeper for most: { 2: 0.28, 3: 0.32, 4: 0.16, 6: 0.24, 7: 0.22, 8: -0.12, 9: 0.08 }.)
 const LIGHT_SEE = { keep: 1, blur: 0.2, through: 0, ink: 0.75, edges: 0.75, edge: 1.12, middle: 0.72 };
 const LIGHT_BORDER = 0.97; // light mode's dot border: how far it's washed from the dot's colour to the paper (1 is paper)
-const LIGHT_WALL_SHADE = { foot: 1.7, top: 0.4 }; // the walls' ink at their foot and top, against the rest
-const LIGHT_WALL_MAX = 0.32; // and the most ink any bit of wall gets
+const LIGHT_WALL_SHADE = { foot: 0.9, top: 0.4 }; // (foot was 1.7, which ran a dark band round the room at the foot of the walls) // the walls' ink at their foot and top, against the rest
+const LIGHT_WALL_MAX = 0.32;
+// Light mode's walls: a pale base ink, a subtle ombré deepening down to the floor, the side walls a
+// touch deeper than the end walls, how much of the room's own shading shows on them, and the fine
+// lines along their corners, tops and feet (with how wide those are, as a share of the wall's height).
+const WALL_INK = { base: 0.02, ombre: 0.16, side: 0.03, shade: 0.1, line: 0.055, seamW: 0.02, lineW: 0.025 };
+// (first base 0.1, ombre 0.1, side 0.035, shade 0.35: too deep; then base 0.04, ombre 0.09, shade 0.15,
+// line 0.15: the ombré hardly showed on the walls and the edges printed too dark) // and the most ink any bit of wall gets
 const LIGHT_WALL = 0.5; // how much ink light mode gives the walls, against the rest of the room
-const LIGHT_RIM = 2.6; // how steeply light mode fades into the paper at its rim (1 as dark mode)
-const LIGHT_EDGE = 14; // in room units: how long light mode takes to fade out round the walls
-const LIGHT_EDGE_IN = 9; // and how far inside the wall tops that fade starts
+const LIGHT_RIM = 1.8; // (was 2.6) // how steeply light mode fades into the paper at its rim (1 as dark mode)
+const LIGHT_EDGE = 16; // in room units: how long light mode takes to fade out round the walls (was 14)
+const LIGHT_EDGE_IN = 0; // and how far inside the wall tops that fade starts (was 9, which faded the walls away too low, then 3)
 type Theme = "dark" | "light";
 // Each theme's dots: the greens, then the koi colours as in the pond (level LEVELS +
 // KOI_STEPS * kind + step), then the water's shades (level WATER_BASE + k); and the page colour.
@@ -142,7 +162,7 @@ const MATERIALS: Record<string, [number, [number, RGB][]]> = {
 const M = Object.fromEntries(Object.entries(MATERIALS).map(([k, [id]]) => [k, id])) as Record<keyof typeof MATERIALS, number>;
 // The walls' opacity over the dark page: their dots keep the same shade (same ramp, same steps
 // from dark to light) but are mixed towards the background, like lowering their opacity.
-const WALL_OPACITY = 0.3;
+const WALL_OPACITY = 0.2; // (was 0.3)
 // How blotchy the fade round the room's edge is: 1 broke it into uneven clumps; 0 fades evenly all
 // the way round (the dots still dissolve one by one, so it stays soft).
 const RIM_WOBBLE = 0;
@@ -154,9 +174,43 @@ const MAT_RAMPS = Object.values(MATERIALS)
       : ramp(stops),
   );
 const MAT_BASE = WATER_BASE + LEVELS; // material m's shades start at MAT_BASE + (m - 1) * LEVELS
-// Light mode is off on the room; its material shades are just its greens again, to keep the levels lined up.
 THEMES.dark.palette.push(...MAT_RAMPS.flat());
-THEMES.light.palette.push(...MAT_RAMPS.flatMap(() => ramp(LIGHT_STOPS)));
+// Light mode (trial): the same colours, printed as ink on paper. A level is how much ink, so each
+// ramp runs the other way: palest (its own light shade washed towards the paper) at no ink, its
+// deep colour at full ink, never quite reaching black.
+// (While light mode was off, its material shades were just its greens again:
+// THEMES.light.palette.push(...MAT_RAMPS.flatMap(() => ramp(LIGHT_STOPS)));)
+const LIGHT_MAT = { pale: 0.2, deep: 0.12 }; // how far the no-ink end is washed to paper; how deep the full-ink end goes on the dark ramp (0 its black) (were 0.35, 0.18)
+const PAPER: RGB = [244, 243, 238];
+// Colours light mode paints differently from the night (by material id): the walls a soft grey
+// (the sage read grey-green on paper), and the wood a richer, warmer brown (the taupe printed pale and dull).
+const LIGHT_ONLY: Record<number, [number, RGB][]> = {
+  // walls, soft grey: [[0, [6, 6, 6]], [0.25, [40, 40, 39]], [0.5, [104, 104, 102]], [0.75, [170, 170, 167]], [1, [226, 226, 223]]]
+  // walls, pale yellow: [[0, [8, 7, 3]], [0.25, [52, 46, 22]], [0.5, [138, 122, 62]], [0.75, [214, 196, 128]], [1, [250, 240, 196]]]
+  // walls, very light green-yellow: [[0, [8, 8, 4]], [0.25, [60, 64, 34]], [0.5, [162, 170, 108]], [0.75, [222, 230, 172]], [1, [248, 251, 224]]]
+  // walls, soft pale peach: [[0, [9, 6, 5]], [0.25, [66, 44, 34]], [0.5, [176, 128, 104]], [0.75, [236, 196, 172]], [1, [252, 236, 224]]]
+  // walls, soft lavender: [[0, [7, 6, 9]], [0.25, [50, 44, 66]], [0.5, [138, 126, 170]], [0.75, [208, 198, 232]], [1, [244, 240, 252]]]
+  10: [[0, [5, 8, 7]], [0.25, [36, 62, 52]], [0.5, [104, 168, 144]], [0.75, [184, 228, 210]], [1, [236, 250, 244]]], // walls: a pale mint
+  1: [[0, [6, 3, 2]], [0.25, [34, 19, 11]], [0.5, [86, 52, 31]], [0.75, [152, 102, 66]], [1, [222, 186, 150]]], // wood: warm walnut
+};
+const LIGHT_MAT_RAMPS = Object.values(MATERIALS)
+  .sort((a, b) => a[0] - b[0])
+  .map(([id, base]) => {
+    const stops = LIGHT_ONLY[id] ?? base;
+    const r = ramp(stops);
+    return r.map((_, k) => {
+      const t = k / (LEVELS - 1); // ink
+      const at = (1 - t) * (1 - LIGHT_MAT.deep) + LIGHT_MAT.deep; // where on the dark ramp
+      const c = r[Math.round(at * (LEVELS - 1))];
+      const wash = LIGHT_MAT.pale * (1 - t) * (1 - t);
+      return c.map((v, i) => Math.round(v + (PAPER[i] - v) * wash)) as RGB;
+    });
+  });
+// Monochrome light mode: the whole room in the pond's greens, the water too, on paper (only the
+// koi keep their colours, as in the pond). false prints each thing in its own colour.
+const LIGHT_MONO = true;
+if (LIGHT_MONO) THEMES.light.palette.splice(WATER_BASE, LEVELS, ...ramp(LIGHT_STOPS)); // the water's shades
+THEMES.light.palette.push(...(LIGHT_MONO ? MAT_RAMPS.flatMap(() => ramp(LIGHT_STOPS)) : LIGHT_MAT_RAMPS.flat()));
 
 // See-through water: what lies under the surface keeps its own colour, tinted towards the water's
 // teal, its detail only a little softened, and its outlines still showing, so furniture carries on
@@ -177,7 +231,12 @@ const WET_BASE = MAT_BASE + MAT_RAMPS.length * LEVELS; // material m under the w
   const water = ramp(WATER_STOPS);
   const mix = (r: RGB[]) => r.map((c, k) => c.map((v, i) => Math.round(v + (water[k][i] - v) * WATER_SEE.tint)) as RGB);
   THEMES.dark.palette.push(...mix(ramp(STOPS)), ...MAT_RAMPS.flatMap(mix));
-  THEMES.light.palette.push(...[ramp(STOPS), ...MAT_RAMPS].flatMap(() => ramp(LIGHT_WATER_STOPS)));
+  // Light mode (trial): under the water each colour is tinted towards the water's aqua.
+  // (It was all aqua: THEMES.light.palette.push(...[ramp(STOPS), ...MAT_RAMPS].flatMap(() => ramp(LIGHT_WATER_STOPS)));)
+  const aqua = ramp(LIGHT_WATER_STOPS);
+  const mixL = (r: RGB[]) => r.map((c, k) => c.map((v, i) => Math.round(v + (aqua[k][i] - v) * WATER_SEE.tint)) as RGB);
+  if (LIGHT_MONO) THEMES.light.palette.push(...[ramp(STOPS), ...MAT_RAMPS].flatMap(() => ramp(LIGHT_STOPS)));
+  else THEMES.light.palette.push(...mixL(ramp(LIGHT_STOPS)), ...LIGHT_MAT_RAMPS.flatMap(mixL));
 }
 // The colours books, notes and records come in.
 const SPINES = [M.ROSE, M.LINEN, M.MUSTARD, M.CREAM, 0, M.TERRA];
@@ -2030,7 +2089,9 @@ export default function Room({ spots }: { spots: Spots }) {
             const caustic = Math.exp(-ce * ce * 1.4) * 0.85 + Math.exp(-ce * 0.7) * 0.15;
             // Sun glints blinking on and off along the bright lines, as in the pond.
             // (On paper they sparkle across all the open water, as on the pond, not only in the sun.)
-            if (caustic > 0.55 && (sunHere > 0.3 || theme === "light") && hash(x + glintTick * 31, y - glintTick * 17) > (theme === "light" ? 0.9 : 0.95)) L += theme === "light" ? 0.45 : 0.2;
+            // (Light mode's are off now; they were:
+            // if (caustic > 0.55 && (sunHere > 0.3 || theme === "light") && hash(x + glintTick * 31, y - glintTick * 17) > (theme === "light" ? 0.9 : 0.95)) L += theme === "light" ? 0.45 : 0.2;)
+            if (theme === "dark" && caustic > 0.55 && sunHere > 0.3 && hash(x + glintTick * 31, y - glintTick * 17) > 0.95) L += 0.2;
             L += caustic * (0.07 + 0.12 * albedo + 0.5 * sunHere * albedo);
             // The koi's shadows on the floor, as in the pond: thrown down and to the right, a clear
             // way from each fish, soft-edged, and darker where the sun comes through. A point is in
@@ -2155,6 +2216,7 @@ export default function Room({ spots }: { spots: Spots }) {
               const far = Math.min(1, Math.max(0, (v - FLOOR.y0) / (FLOOR.y1 - FLOOR.y0)));
               ink *= 1 - 0.35 * far;
               ink = hgt[i] > 0.03 ? ink * 0.85 : Math.min(1, ink * 1.08 + 0.03);
+              ink = Math.min(1, Math.max(0, 0.5 + (ink - 0.5) * FURN_CONTRAST.gain + FURN_CONTRAST.lift));
             }
             if (wet) {
               ink *= LIGHT_SEE.ink; // clear water: a light tint over the floor
@@ -2167,20 +2229,45 @@ export default function Room({ spots }: { spots: Spots }) {
             const kept = keptAt(i, j, u, v, wet);
             // The walls recede at night because they're dim; in ink, dim would mean the most
             // colour, so the walls (upright surfaces outside the floor) print much lighter.
+            let walled = false; // a dot on the walls (or on something hung there)
             if (!wet && !kept && hgt[i] === -0.5 && !doorAt(i, j, u, v) && (u < FLOOR.x0 || u > FLOOR.x1 || v < FLOOR.y0 || v > FLOOR.y1))
             {
+              walled = true;
               // Capped, so the corner seams don't print as dark bars; then shaded from a deeper
               // ink at the foot of the wall to a pale one at its top.
               const ox = Math.max(FLOOR.x0 - u, u - FLOOR.x1) / ((C.x - FLOOR.x0) * LENS * WALL_H);
               const oy = Math.max(FLOOR.y0 - v, v - FLOOR.y1) / ((C.y - FLOOR.y0) * LENS * WALL_H);
               const up = Math.max(0, Math.min(1, Math.max(ox, oy)));
-              ink = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX) * (LIGHT_WALL_SHADE.top + (LIGHT_WALL_SHADE.foot - LIGHT_WALL_SHADE.top) * (1 - up));
+              // (It was the room's own ink, capped and shaded, which came out flat with no edges:
+              // ink = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX) * (LIGHT_WALL_SHADE.top + (LIGHT_WALL_SHADE.foot - LIGHT_WALL_SHADE.top) * (1 - up));)
+              // Now a pale wash of their own: a soft ombré from the foot up, the side walls a shade
+              // apart from the end walls, and fine lines where they meet each other, the floor and the top.
+              const shared = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX); // the room's light and shade on them, kept faintly
+              const sideWall = ox > oy; // east and west, against north and south
+              const seam = Math.abs(ox - oy) < WALL_INK.seamW && up > 0.02; // the corner where two walls meet
+              const rim = up > 1 - WALL_INK.lineW || up < WALL_INK.lineW; // their top and their foot
+              ink =
+                WALL_INK.base +
+                WALL_INK.ombre * (1 - up) * (1 - up * 0.35) + // the ombré: deepest at the foot, easing out towards the top
+                (sideWall ? WALL_INK.side : 0) +
+                shared * WALL_INK.shade +
+                (seam || rim ? WALL_INK.line : 0) +
+                (edge > 0.12 ? WALL_INK.line * 0.6 : 0);
             }
             // Fade towards the paper at the rim, and beyond the tops of the walls, where the dark
             // room sinks into black; otherwise the dark ground round the room prints as a heavy band.
             const beyond = Math.max(TOP.x0 - u, u - TOP.x1, TOP.y0 - v, v - TOP.y1);
+            // Past the wall tops the dark ground would print deeper than the pale walls beside it,
+            // a speckled border round the fade; it gets no more ink than the tops of the walls.
+            if (!kept && beyond > 0) ink = Math.min(ink, LIGHT_WALL_MAX * LIGHT_WALL_SHADE.top);
             const away = Math.min(1, Math.max(0, 1 - (beyond + LIGHT_EDGE_IN) / LIGHT_EDGE));
-            let fade = kept ? 1 : Math.pow(on, LIGHT_RIM) * (0.08 + 0.92 * away * away);
+            // The same fade as at night: the rim's dots thin out, and what's left pales towards the paper
+            // as the night's darkens towards black. (It faded steeper, and away beyond the wall tops:
+            // kept ? 1 : Math.pow(on, LIGHT_RIM) * (0.08 + 0.92 * away * away))
+            // (Then exactly the night's, kept ? 1 : 0.45 + 0.55 * on, but on paper that left the dark
+            // ground beyond the walls printing as a dark border.) Now the night's shape, fading all
+            // the way to the paper, and beyond the wall tops too.
+            let fade = kept ? 1 : on * (0.08 + 0.92 * away * away);
             // The door and its frame run from their own full colour where they meet the water to
             // exactly the faded walls' colour at the bottom, a smooth light-to-dark ramp between.
             if (!wet && doorAt(i, j, u, v)) {
@@ -2192,9 +2279,24 @@ export default function Room({ spots }: { spots: Spots }) {
               ink = ink + (wallInk - ink) * d;
               fade = 1 + (fade - 1) * d; // and the walls' fade at the bottom
             }
+            // In one ink the colours would all print alike, so each colour gets its own depth of
+            // green instead: the books, notes, records and bedding stand apart from the wood.
+            if (LIGHT_MONO && !wet) {
+              const b = src[p + 2];
+              const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
+              // Things hung on the walls (the curtains, the posters) get more, since the walls print so pale.
+              const tone = (MONO_TONE[m] ?? 0) + (walled && m !== M.PLASTER && m !== M.WARM ? MONO_ON_WALL : 0);
+              ink = Math.min(1, Math.max(0, ink + tone));
+            }
+            // Glitter on paper: a glint knocks the ink back towards the paper where it's deep, and
+            // inks a dot where it's pale, so it twinkles on any shade. (It only showed at night.)
+            if (sparkle > 0) ink = ink > 0.35 ? ink * (1 - LIGHT_GLINT * sparkle) : Math.min(1, ink + LIGHT_GLINT * sparkle);
             // On paper the highlight lifts towards the light rather than adding ink, so a hovered
             // piece brightens instead of going dark and dull.
-            if (spotGlow > 0) ink *= 1 - 0.5 * spotGlow;
+            // Only while hovered: the faint glow at rest paled the pieces you can click (the desk, the
+            // bookshelf, the record player, the door) until their details washed out.
+            // (It was: if (spotGlow > 0) ink *= 1 - 0.5 * spotGlow;)
+            if (hoverPiece) ink *= 1 - 0.5 * spotGlow;
             L = Math.pow(ink, INK.gamma) * fade;
           } else {
             L *= 0.45 + 0.55 * on;
@@ -2234,13 +2336,13 @@ export default function Room({ spots }: { spots: Spots }) {
           // like a second ink (dithered on a pattern of its own, so it doesn't line up with the shading).
           const throughWater = theme === "light" && hash(x * 0.71 + 3.1, y * 1.37 + 7.3) < LIGHT_SEE.through;
           if (waterline && k0 > 0) k = WATER_BASE + k0; // the waterline, in the water's own colour
-          else if ((wet || submerged) && k0 > 0 && !throughWater && theme === "dark") {
+          else if ((wet || submerged) && k0 > 0 && !throughWater) { // (dark mode only, before the light mode trial)
             // Under the water: whatever lies there, in its own colour tinted with the water's.
             const b = src[p + 2];
             const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
             k = WET_BASE + (m <= MAT_RAMPS.length ? m : 0) * LEVELS + k0;
           } else if (wet && k0 > 0 && !throughWater) k += WATER_BASE;
-          else if (k0 > 0 && theme === "dark") {
+          else if (k0 > 0) { // (dark mode only, before the light mode trial)
             // Out of the water: the shade in the colour of whatever was painted here.
             const b = src[p + 2];
             const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
