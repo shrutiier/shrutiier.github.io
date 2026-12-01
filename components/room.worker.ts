@@ -8,7 +8,7 @@ import { createRoomRenderer, type FrameState } from "./Room";
 
 type Message =
   | { type: "init"; canvas: OffscreenCanvas; bloom: OffscreenCanvas }
-  | { type: "resize"; W: number; H: number; S: number }
+  | { type: "resize"; W: number; H: number; S: number; phone: boolean }
   | { type: "draw"; state: FrameState };
 
 const scope = self as unknown as {
@@ -23,7 +23,7 @@ scope.onmessage = (e) => {
   if (m.type === "init") {
     renderer = createRoomRenderer(m.canvas, m.bloom, () => new OffscreenCanvas(1, 1));
   } else if (m.type === "resize") {
-    renderer?.resize(m.W, m.H, m.S);
+    renderer?.resize(m.W, m.H, m.S, m.phone);
   } else if (m.type === "draw" && renderer) {
     const t0 = performance.now();
     const at = renderer.draw(m.state).slice();

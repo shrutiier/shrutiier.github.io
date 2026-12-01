@@ -231,7 +231,7 @@ THEMES.light.palette.push(...(LIGHT_MONO ? MAT_RAMPS.flatMap(() => ramp(LIGHT_ST
 // tint: how far each colour is pulled towards the water's (0 clear, 1 all water); keep: how much of
 // the floor's light and shade survives (it was 0.62); blur: how soft it goes (1 as before);
 // edges: how dark the outlines under the water print (1 none).
-const WATER_SEE = { tint: 0.68, keep: 0.8, blur: 0.45, edges: 0.75 };
+const WATER_SEE = { tint: 0.68, keep: 0.7, blur: 0.45, edges: 0.75 }; // (keep was 0.8: the water a little dimmer now)
 // Where the surface meets a piece of furniture: the part of its side below the surface is seen
 // through the water too, and a bright line of water runs round it at the surface, so you can tell
 // how deep it stands. light: how much brighter that line is.
@@ -251,6 +251,18 @@ const WET_BASE = MAT_BASE + MAT_RAMPS.length * LEVELS; // material m under the w
   if (LIGHT_MONO) THEMES.light.palette.push(...[ramp(STOPS), ...MAT_RAMPS].flatMap(() => ramp(LIGHT_STOPS)));
   else THEMES.light.palette.push(...mixL(ramp(LIGHT_STOPS)), ...LIGHT_MAT_RAMPS.flatMap(mixL));
 }
+// The clickable pieces' glow (see HALO): an off-white of its own, warm rather than the colour of
+// whatever it falls on. Its shades start at GLOW_BASE.
+const GLOW_STOPS: [number, RGB][] = [
+  [0, [6, 6, 5]],
+  [0.25, [44, 43, 40]],
+  [0.5, [118, 115, 108]],
+  [0.75, [190, 186, 176]],
+  [1, [240, 236, 224]],
+];
+const GLOW_BASE = WET_BASE + (1 + MAT_RAMPS.length) * LEVELS;
+THEMES.dark.palette.push(...ramp(GLOW_STOPS));
+THEMES.light.palette.push(...ramp(GLOW_STOPS));
 // The colours books, notes and records come in.
 const SPINES = [M.ROSE, M.LINEN, M.MUSTARD, M.CREAM, 0, M.TERRA];
 const spine = (n: number) => SPINES[Math.floor(hash(n, 15) * SPINES.length) % SPINES.length];
@@ -336,6 +348,12 @@ const FADE = 0.25; // how far in from the outline the picture starts to dissolve
 // Each dot looks this far out from the middle, as a share of where it sits: under 1 in the
 // middle (things there swell a little) and over 1 towards the edges (things there are squeezed).
 // LENS_MID + LENS_EDGE is the factor halfway out to the sides.
+// On phones (narrower than PHONE_W CSS px) the screen shows PHONE_SPAN room units across: the floor
+// (62 wide) and the furniture along both walls, with the walls cut. The rim dissolves over a
+// narrower band there (FADE_PHONE), so it doesn't eat into the furniture at the sides.
+const PHONE_W = 640;
+const PHONE_SPAN = 92; // (was 80, which clipped the furniture standing against the walls)
+const FADE_PHONE = 0.1;
 const LENS_MID = 1.05; // a slight zoom out, so the room fills the page with just its rim dissolving (was 1.2, which left wide margins above and below)
 const LENS_EDGE = 0; // none: straight walls and edges stay straight and crisp
 // The room is drawn offscreen at this many pixels per dot, so the warp has detail to sample.
@@ -433,10 +451,20 @@ const HOVER_LEVEL = 0.16; // the brightness every hovered piece settles to, so i
 const EXPOSURE = 1.16;
 const EXPOSURE_LIFT = 0.025;
 const WALL_BRIGHT = 1; // (tried 1.15 and 1.3; opacity is WALL_OPACITY now) the walls' brightness overall: scales every shade of them alike, so their dark-to-light run keeps its shape
-const SUN_BRIGHT = 1.9; // how bright the window's light falls on the floor and water (1 as it was, then 1.3, 1.6)
+const SUN_BRIGHT = 1.6; // how bright the window's light falls on the floor and water (1 as it was, then 1.3, 1.6, 1.9)
 const CLICK_LIFT = 0.28; // how much brighter the pieces you can click sit at rest, against the rest of the furniture
 const DOOR_REST = 0.36; // how much the door is lifted out of the dark rim at rest, at night
 const IDLE_GLOW = 0.55; // how much a clickable part glows when not hovered (1 when it is)
+// (Tried and taken out: a pulse going round the clickable parts, and a tour lighting each in turn on load.)
+// // The slow pulse that goes round the clickable parts at rest: one full round every `period`
+// // seconds, each part brightening for `share` of it, by up to `lift` of its resting glow.
+// const PULSE = { period: 8, share: 0.22, lift: 0.7 };
+// // The tour when the room first shows: each part that opens something lights up in turn with its
+// // label, starting after `delay` ms and holding each for `each` ms. Moving the pointer ends it.
+// const INTRO = { delay: 1600, each: 1300 }; // (delay was 900, which lit the desk while the page was still fading in)
+// A soft light spilling round each part you can click, onto the floor, the water and the wall
+// behind it, so they stand out as lit at rest: `light` at its edge, falling off over `reach` room units.
+const HALO = { on: false, light: 0.2, reach: 1.6, white: 0.5, up: 30, floor: 0.4 }; // off: tried and taken out // (then light 0.35, reach 2, white 0.8) // (was light 0.6, reach 3, white 1.3 then 0.9, floor 0.55 then 0.4: too strong once the water was dimmed) // floor: the dimmest the glow's off-white dots go // white: how many of the glow's dots are off-white, at its edge; up: how fast it fades up the wall above the piece // (light 0.16, reach 2.2 barely showed)
 type HitBox = [h: number, x0: number, y0: number, x1: number, y1: number];
 const SPOTS: { id: SpotId; zone: { x0: number; y0: number; x1: number; y1: number }; minH: number; hit: HitBox[] }[] = [
   // The desk corner: desk top, the monitor on it and the chair pulled up to it.
@@ -927,10 +955,10 @@ function drawRoom(
     x0: 60.5, y0: 45.5, x1: 67.5, y1: 52.5, h0: 0.16, h1: 0.21, top: 0.4,
     detail: () => rect(61.2, 46.2, 5.6, 5.6, 0.46),
   });
-  // A hoodie thrown over the chair.
-  plane(0.22);
-  mat = M.MUSTARD;
-  oval(62.5, 50, 2.6, 3.4, 0.3, 0.3);
+  // (Taken out: a mustard hoodie thrown over the chair.)
+  // plane(0.22);
+  // mat = M.MUSTARD;
+  // oval(62.5, 50, 2.6, 3.4, 0.3, 0.3);
   mat = 0;
 
   XF = null;
@@ -1242,12 +1270,21 @@ export type FrameState = {
   time: number;
   theme: Theme;
   hot: SpotId | null;
+  clickable: SpotId[]; // the parts that open something, in the order they take turns to pulse
   koi: KoiPose[];
   splashes: { x: number; y: number; t0: number; amp: number }[];
 };
 
 /** Where each dot looks through the lens, and how far it has dissolved at the rim. */
-export function roomLayout(W: number, H: number) {
+export function roomLayout(W: number, H: number, phone = false) {
+  // On a phone the box is the whole screen, taller and narrower than the room, so the room is zoomed
+  // in to fill its height and the walls are cut at the sides. Elsewhere the box has the room's own
+  // shape, so this is LENS_MID as it was.
+  // (phone: the window is narrower than PHONE_W; the room's own box can be narrower on a desktop too.)
+  // (A first try zoomed to fill the height, LENS_PHONE 0.9 of it, and cut off the bookshelf and record
+  // player at the sides; now the width is fitted to the furniture instead.)
+  const zoom = phone ? PHONE_SPAN / VW : LENS_MID * (W / H / ASPECT);
+  const fade = phone ? FADE_PHONE : FADE;
   const PAD = Math.round(W * MARGIN * DETAIL);
   const PW = Math.round(W * DETAIL) + 2 * PAD;
   const PH = Math.round(H * DETAIL) + 2 * PAD;
@@ -1259,9 +1296,9 @@ export function roomLayout(W: number, H: number) {
         const dx = x + 0.5 - W / 2;
         const dy = y + 0.5 - H / 2;
         const r2 = (dx * dx + dy * dy) / (Math.max(W, H) / 2) ** 2;
-        const f = LENS_MID + LENS_EDGE * r2;
+        const f = zoom + LENS_EDGE * r2;
         const sx = W / 2 + dx * f;
-        const sy = H / 2 + dy * f;
+        const sy = W / ASPECT / 2 + dy * f; // about the room's own middle, however tall the box is (was H / 2)
         const i = y * W + x;
         const px = Math.floor(sx * DETAIL) + PAD;
         const py = Math.floor(sy * DETAIL) + PAD;
@@ -1277,7 +1314,7 @@ export function roomLayout(W: number, H: number) {
       for (let x = 0; x < W; x++) {
         // The dissolve is pushed in and out by blotchy noise at two sizes, so the rim breaks up
         // into uneven clumps and stray pixels rather than an even gradient.
-        const base = -edgeDistance(x + 0.5, y + 0.5, W, H) / (FADE * Math.min(W, H));
+        const base = -edgeDistance(x + 0.5, y + 0.5, W, H) / (fade * Math.min(W, H));
         const q = 3 / CELL_PX; // noise sizes were set for 3px dots; keep the blotches the same size on screen
         const wobble = (valueNoise(x, y, 14 * q, 1) - 0.5) * 1.1 + (valueNoise(x, y, 5 * q, 2) - 0.5) * 0.55 + (valueNoise(x, y, 2 * q, 3) - 0.5) * 0.25;
         const e = Math.max(0, Math.min(1, base + RIM_WOBBLE * wobble * Math.min(1, Math.max(0, 1.3 - base))));
@@ -1365,6 +1402,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
   let koi: KoiPose[] = [];
   let splashes: FrameState["splashes"] = [];
   let hot: SpotId | null = null;
+  let clickable: SpotId[] = [];
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   let nowT = 0;
   const glow: Record<SpotId, number> = { work: 0, music: 0, visitors: 0, theme: 0, about: 0 }; // eased towards it, so things brighten and dim smoothly
@@ -1379,12 +1417,14 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
   const TOP = { x0: tx0, y0: ty0, x1: tx1, y1: ty1 };
   const BED_LAMP = project(29, 76, 0.3);
 
-  const resize = (nextW: number, nextH: number, nextS: number) => {
-    if (nextW === W && nextH === H && nextS === S) return;
+  let phone = false;
+  const resize = (nextW: number, nextH: number, nextS: number, nextPhone = false) => {
+    if (nextW === W && nextH === H && nextS === S && nextPhone === phone) return;
+    phone = nextPhone;
     W = nextW;
     H = nextH;
     S = nextS;
-    ({ PAD, PW, PH, warp, warpU, warpV, rim, rimCut } = roomLayout(W, H));
+    ({ PAD, PW, PH, warp, warpU, warpV, rim, rimCut } = roomLayout(W, H, phone));
     for (const c of [paper, shade, heights, fishCanvas]) {
       c.width = PW;
       c.height = PH;
@@ -1409,11 +1449,26 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
     nowT = t;
     let anyGlow = false;
     const hotZone = hot && hot !== "theme" ? SPOTS.find((sp) => sp.id === hot)?.zone ?? null : null;
+    // The parts that glow round their edges (see HALO).
+    // Each with how tall the piece stands, so the glow doesn't climb the wall above it.
+    const haloZones = !HALO.on ? [] : SPOTS.filter((sp) => clickable.includes(sp.id)).map((sp) => ({ ...sp.zone, top: Math.max(...sp.hit.map((b) => b[0])) }));
     for (const sp of SPOTS) {
       // Full when hovered; the parts you can click keep a faint glow at rest, so they hint
       // that they open something without shouting about it.
       const rest = Math.min(0.8, IDLE_GLOW * (sp.id === "music" ? 1.4 : 1)); // every part you can hover; the record player sits in shadow, so a little more
-      glow[sp.id] += ((hot === sp.id ? 1 : rest) - glow[sp.id]) * 0.4;
+      // (Tried and taken out: a slow pulse going round the clickable parts.)
+      // // The parts you can click take turns to brighten slowly and settle back, one after another,
+      // // so there's always a quiet hint of what opens something.
+      // const k = clickable.indexOf(sp.id);
+      // if (k >= 0) {
+        // const phase = (((t / PULSE.period - k / clickable.length) % 1) + 1) % 1;
+        // const bump = phase < PULSE.share ? Math.sin((phase / PULSE.share) * Math.PI) ** 2 : 0;
+        // rest = Math.min(0.95, rest * (1 + PULSE.lift * bump));
+      // }
+      // Lights up almost at once on hover, and fades back gently. (Both were 0.4 a frame, which
+      // took a few of the room's frames to show the hover.)
+      const to = hot === sp.id ? 1 : rest;
+      glow[sp.id] += (to - glow[sp.id]) * (to > glow[sp.id] ? 0.85 : 0.4);
       if (glow[sp.id] < 0.01) glow[sp.id] = 0;
       else anyGlow = true;
     }
@@ -1933,6 +1988,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
         let doorLift = 0;
         let hoverPiece = false; // this dot is part of the piece being hovered
         let sparkle = 0; // a glint of glitter on a piece of furniture
+        let halo = 0; // the glow round a clickable piece here, 0 to 1
         let clickable = false; // this dot is part of a piece you can hover
         let glitterScale = 1; // the desk, full of edges, glints a little less
         if (anyGlow && !wet) {
@@ -2103,6 +2159,24 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
               L += HOVER_WALL.light * Math.exp(-Math.hypot(dx, dy) / HOVER_WALL.reach) * (1 - 0.4 * Math.min(1, hw / WALL_H));
             }
           }
+          // The soft light round each part you can click, at rest too, on whatever lies round it.
+          if (haloZones.length && !clickable && !hoverPiece && j >= 0) {
+            const hh = wet ? WATER_H : hgt[i] > 0.03 ? hgt[i] : heightAt(j);
+            if (hh >= 0 && hh < 99) {
+              const mh = 1 + hh * LENS;
+              const rx = C.x + (u - C.x) / mh;
+              const ry = C.y + (v - C.y) / mh;
+              for (const z of haloZones) {
+                // Above the piece's own height, the wall counts as further away.
+                const d = Math.hypot(Math.max(z.x0 - rx, 0, rx - z.x1), Math.max(z.y0 - ry, 0, ry - z.y1), Math.max(0, hh - z.top) * HALO.up);
+                if (d > 0 && d < HALO.reach * 4) {
+                  const g = Math.exp(-d / HALO.reach) * on;
+                  L += HALO.light * g;
+                  halo = Math.max(halo, g);
+                }
+              }
+            }
+          }
           L += sparkle;
         }
         // A piece of furniture's side below the surface: seen through the water.
@@ -2133,6 +2207,10 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
           const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
           if (m > 0 && m <= MAT_RAMPS.length) k = MAT_BASE + (m - 1) * LEVELS + k0;
         }
+        // In the glow, a share of the dots (more near the piece) print in its off-white, scattered.
+        // (Before, the glow only brightened each dot in its own colour.)
+        // They're never darker than a soft mid tone, so the glow shows on the dark water too.
+        if (halo > 0 && (k0 > 0 || wet) && hash(x * 1.31 + 5.7, y * 0.87 + 2.9) < halo * HALO.white) k = GLOW_BASE + Math.min(last, Math.max(k0, Math.floor((HALO.floor + 0.35 * halo) * last + n)));
         levels[i] = k;
         const col = PALETTE[k];
         out[o] = col[0];
@@ -2165,6 +2243,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
         PALETTE = THEMES[theme].palette;
       }
       hot = state.hot;
+      clickable = state.clickable;
       koi = state.koi;
       splashes = state.splashes;
       drawKoiPicture(fctx, koi, theme, W, PAD, PW, PH);
@@ -2216,6 +2295,7 @@ export default function Room({ spots }: { spots: Spots }) {
     let PW = 0;
     let PH = 0;
     let PAD = 0;
+    let phone = false; // the window is phone-sized (see PHONE_W)
     let warpU = new Float32Array(0);
     let warpV = new Float32Array(0);
     let rim = new Float32Array(0);
@@ -2230,7 +2310,7 @@ export default function Room({ spots }: { spots: Spots }) {
     let fishSun: (u: number, v: number, h: number) => number = () => 0; // the room's sun, as last drawn
 
     // The renderer: in a worker where the browser can hand a canvas over, or else right here.
-    type Renderer = { resize: (W: number, H: number, S: number) => void; draw: (state: FrameState) => void; dispose: () => void };
+    type Renderer = { resize: (W: number, H: number, S: number, phone: boolean) => void; draw: (state: FrameState) => void; dispose: () => void };
     let busy = false; // a frame is being drawn
     let queued: number | null = null; // a frame asked for meanwhile
     let cost = 0; // a running average of how long a frame takes, in ms
@@ -2260,7 +2340,7 @@ export default function Room({ spots }: { spots: Spots }) {
         if (e.data.type === "drawn") drawn(e.data.koiAt, e.data.time, e.data.took);
       };
       renderer = {
-        resize: (w, h, sc) => worker.postMessage({ type: "resize", W: w, H: h, S: sc }),
+        resize: (w, h, sc, ph) => worker.postMessage({ type: "resize", W: w, H: h, S: sc, phone: ph }),
         draw: (state) => worker.postMessage({ type: "draw", state }),
         dispose: () => worker.terminate(),
       };
@@ -2281,13 +2361,17 @@ export default function Room({ spots }: { spots: Spots }) {
       const rect = wrap.getBoundingClientRect();
       const cellPx = CELL_PX;
       const nextW = Math.max(80, Math.round(rect.width / cellPx));
-      const nextH = Math.round(nextW / ASPECT);
+      // As tall as the box (the room's shape, except on a phone, where it's the whole screen).
+      // (Was always the room's shape: Math.round(nextW / ASPECT).)
+      const nextH = Math.max(40, Math.round(rect.height / cellPx));
       const nextS = Math.max(2, Math.round(cellPx * Math.min(2, window.devicePixelRatio || 1)));
-      if (nextW === W && nextH === H && nextS === S) return;
+      const nextPhone = window.innerWidth < PHONE_W;
+      if (nextW === W && nextH === H && nextS === S && nextPhone === phone) return;
       W = nextW;
       H = nextH;
       S = nextS;
-      ({ PAD, PW, PH, warpU, warpV, rim } = roomLayout(W, H));
+      phone = nextPhone;
+      ({ PAD, PW, PH, warpU, warpV, rim } = roomLayout(W, H, phone));
       fishCanvas.width = PW;
       fishCanvas.height = PH;
       koiLayer.width = W * S;
@@ -2297,7 +2381,7 @@ export default function Room({ spots }: { spots: Spots }) {
       koiDirty = null;
       koiAt = new Int32Array(W * H).fill(-1);
       sprites[theme + S] ??= buildSprites(S, theme);
-      renderer.resize(W, H, S);
+      renderer.resize(W, H, S, phone);
     };
 
     // ===== The koi: a showa and a golden ogon, swimming the open water between the furniture =====
@@ -2702,6 +2786,7 @@ export default function Room({ spots }: { spots: Spots }) {
         time,
         theme,
         hot,
+        clickable: SPOTS.map((sp) => sp.id).filter((id) => spotsRef.current[id].onOpen),
         koi: koi.map((f) => ({ spine: f.spine, phase: f.phase, length: f.length, width: f.width, variety: f.variety, patches: f.patches, speed: f.speed, cruise: f.cruise })),
         splashes,
       });
@@ -2726,6 +2811,8 @@ export default function Room({ spots }: { spots: Spots }) {
     // (Before, a frame was drawn every 1000 / FPS ms whatever it cost.)
     const BUSY = offscreen ? 0.75 : 0.33; // the share of its thread the room may take
     const MIN_FPS = 4; // but never slower than this while it's on screen
+    // In the worker the room can run a little faster than FPS, since it no longer holds up the page.
+    const ROOM_FPS = offscreen ? 18 : FPS;
     // While the page is scrolling, the room holds still (only when it's drawn on the page), so the scroll stays smooth.
     let scrollingUntil = 0;
     // The koi move and are painted up to KOI_FPS times a second, between the room's frames: only
@@ -2735,7 +2822,7 @@ export default function Room({ spots }: { spots: Spots }) {
     const frame = (time: number) => {
       if (!running) return;
       nowT = time / 1000;
-      const gap = Math.min(1000 / MIN_FPS, Math.max(1000 / FPS, cost / BUSY));
+      const gap = Math.min(1000 / MIN_FPS, Math.max(1000 / ROOM_FPS, cost / BUSY));
       const koiDue = time - lastKoi >= 1000 / KOI_FPS - 2;
       if (koiDue) {
         lastKoi = time;
@@ -2817,11 +2904,13 @@ export default function Room({ spots }: { spots: Spots }) {
       return null;
     };
     const label = labelRef.current;
-    const setHot = (id: SpotId | null, e?: PointerEvent) => {
+    const setHot = (id: SpotId | null, e?: PointerEvent, at?: { x: number; y: number }) => {
       if (label && e && id) {
         const r = wrap.getBoundingClientRect();
         // Centred just above the cursor.
         label.style.transform = `translate(${e.clientX - r.left}px, ${e.clientY - r.top}px) translate(-50%, calc(-100% - 6px))`;
+      } else if (label && at && id) {
+        label.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, calc(-100% - 6px))`;
       }
       if (id === hot) return;
       hot = id;
@@ -2831,9 +2920,58 @@ export default function Room({ spots }: { spots: Spots }) {
         label.style.opacity = id ? "1" : "0";
       }
       if (!running) drawAll(reduceMotion ? STILL : performance.now()); // still frame: show the glow anyway
+      else {
+        // Draw the room straight away rather than waiting for its next turn, so the glow follows
+        // the pointer as closely as the label does (queued if a frame is already being drawn).
+        lastDraw = performance.now();
+        requestDraw(lastDraw);
+      }
     };
 
+    // (Tried and taken out: the tour on load.)
+    // // ===== The tour: each part that opens something lights up in turn, with its label =====
+    // /** Where the top middle of a part shows on the page, relative to the room's box. */
+    // const spotOnPage = (id: SpotId) => {
+      // const sp = SPOTS.find((q) => q.id === id)!;
+      // const h = Math.max(...sp.hit.map((b) => b[0]));
+      // const [u, v] = project((sp.zone.x0 + sp.zone.x1) / 2, sp.zone.y0, h);
+      // // Back through the lens (an even zoom, LENS_MID), from the picture to dots, then to CSS pixels.
+      // const x = W / 2 + ((u * W) / VW - W / 2) / LENS_MID;
+      // const y = H / 2 + ((v * W) / VW - H / 2) / LENS_MID;
+      // const r = wrap.getBoundingClientRect();
+      // return { x: (x / W) * r.width, y: (y / H) * r.height };
+    // };
+    // let introTimer = 0;
+    // let introOn = true;
+    // const endIntro = () => {
+      // if (!introOn) return;
+      // introOn = false;
+      // window.clearTimeout(introTimer);
+    // };
+    // {
+      // let k = 0;
+      // const next = () => {
+        // if (!introOn) return;
+        // const ids = SPOTS.map((sp) => sp.id).filter((id) => spotsRef.current[id].onOpen);
+        // if (k >= ids.length) {
+          // introOn = false;
+          // setHot(null);
+          // return;
+        // }
+        // const id = ids[k++];
+        // setHot(id, undefined, spotOnPage(id));
+        // introTimer = window.setTimeout(next, INTRO.each);
+      // };
+      // introTimer = window.setTimeout(next, INTRO.delay);
+    // }
+    const introOn = false; // the tour is off
+    const endIntro = () => {};
+
     const onDown = (e: PointerEvent) => {
+      if (introOn) {
+        endIntro();
+        setHot(null);
+      }
       const opens = drag ? null : spotAt(e);
       if (opens && spotsRef.current[opens].onOpen) {
         setHot(null);
@@ -2895,7 +3033,9 @@ export default function Room({ spots }: { spots: Spots }) {
         return;
       }
       const over = e.pointerType === "mouse" ? spotAt(e) : null;
-      setHot(over, e);
+      // The pointer takes over from the tour once it's over a part; until then the tour carries on.
+      if (introOn && over) endIntro();
+      if (!introOn || over) setHot(over, e);
       if (over) {
         canvas.style.cursor = spotsRef.current[over].onOpen ? "pointer" : "";
         lastMove = null;
@@ -2934,6 +3074,7 @@ export default function Room({ spots }: { spots: Spots }) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("scroll", onScroll);
       themeWatch.disconnect();
+      endIntro();
       renderer.dispose();
       roomCanvas.remove();
       bloom.remove();

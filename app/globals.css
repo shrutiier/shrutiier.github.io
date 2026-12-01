@@ -224,6 +224,15 @@ body {
 .room canvas {
   image-rendering: pixelated;
 }
+/* On a phone the room fills the whole screen (zoomed in, walls cut at the sides) rather than
+   keeping its own shape with empty bands above and below. Room.tsx zooms to match (LENS_PHONE). */
+@media (max-width: 639px) {
+  .room {
+    aspect-ratio: auto !important;
+    width: 100vw;
+    height: 100svh !important;
+  }
+}
 
 .room-bloom {
   filter: blur(10px);
