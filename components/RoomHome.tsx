@@ -1,8 +1,8 @@
 "use client";
 
 import { BriefcaseBusiness, DoorOpen, Music, Sun, User } from "lucide-react";
-import { Moon } from "lucide-react"; // for the lamp
-import { useTheme } from "@/contexts/ThemeContext"; // for the lamp
+// import { Moon } from "lucide-react"; // for the lamp, when light mode returns
+// import { useTheme } from "@/contexts/ThemeContext"; // for the lamp, when light mode returns
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLastPlayed } from "./LastPlayed";
@@ -18,9 +18,9 @@ export default function RoomHome() {
   const router = useRouter();
   const track = useLastPlayed();
   const visits = useVisits(); // counts this visit, as the old homepage did
-  // The lamp switches light mode, for the whole site.
-  const { theme, toggleTheme } = useTheme();
-  const next = theme === "light" ? "dark" : "light"; // the lamp shows the mode you'd switch to
+  // Light mode is off for now; when it returns, the lamp switches it for the whole site:
+  // const { theme, toggleTheme } = useTheme();
+  // const next = theme === "light" ? "dark" : "light"; // the lamp shows the mode you'd switch to
 
   const spots: Spots = {
     work: { label: "work", icon: <BriefcaseBusiness aria-hidden="true" />, onOpen: () => router.push("/work") },
@@ -30,14 +30,14 @@ export default function RoomHome() {
       icon: <Music aria-hidden="true" />,
       onOpen: track ? () => window.open(track.url, "_blank", "noopener,noreferrer") : undefined,
     },
-    // The lamp switches light mode, for the whole site.
-    theme: {
-      label: `${next} mode`,
-      icon: next === "light" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />,
-      onOpen: toggleTheme,
-    },
-    // While light mode was off, the lamp only teased it:
-    // theme: { label: "brighter side\ncoming soon", icon: <Sun aria-hidden="true" /> }, // two lines
+    // Light mode is off for now, so the lamp only teases it. When it returns:
+    // theme: {
+    //   label: `${next} mode`,
+    //   icon: next === "light" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />,
+    //   onOpen: toggleTheme,
+    // },
+    theme: { label: "in progress", icon: <Sun aria-hidden="true" /> },
+    // (It said "brighter side\ncoming soon", on two lines.)
     visitors: {
       label: visits === null ? "visitors" : `visitor ${visits.toLocaleString("en-US")}`,
       icon: <DoorOpen aria-hidden="true" />,
@@ -66,7 +66,7 @@ export default function RoomHome() {
             Last played: {track.artist ? `${track.title} — ${track.artist}` : track.title}
           </a>
         )}
-        {/* The lamp, for keyboards. */}
+        {/* The lamp, for keyboards; light mode is off for now.
         <button
           type="button"
           onClick={toggleTheme}
@@ -74,6 +74,7 @@ export default function RoomHome() {
         >
           Switch to {next} mode
         </button>
+        */}
       </nav>
       {visits !== null && <p className="sr-only">Visitor {visits.toLocaleString("en-US")}</p>}
     </>

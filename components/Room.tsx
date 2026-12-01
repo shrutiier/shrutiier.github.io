@@ -107,14 +107,15 @@ const LIGHT_GLINT = 1.6; // how strongly a glint shows on paper, against the gli
 // (Then away from the wood's shade, paler on deep sides, which washed them out:
 // { 0: 0.3, 2: 0.34, 3: 0.38, 4: 0.26, 5: 0.22, 6: 0.32, 7: 0.3, 8: 0.24, 9: 0.26 }.)
 // (First a plain shift, deeper for most: { 2: 0.28, 3: 0.32, 4: 0.16, 6: 0.24, 7: 0.22, 8: -0.12, 9: 0.08 }.)
-const LIGHT_SEE = { keep: 1, blur: 0.2, through: 0, ink: 0.75, edges: 0.75, edge: 1.12, middle: 0.72 };
+const LIGHT_WATERLINE = 0.2; // light mode's line where the water meets the furniture: how much ink it adds
+const LIGHT_SEE = { keep: 1, blur: 0.2, through: 0, ink: 0.82, /* ink was 0.75, then 0.6, 0.68 */ edges: 0.75, edge: 1.12, middle: 0.72 };
 const LIGHT_BORDER = 0.97; // light mode's dot border: how far it's washed from the dot's colour to the paper (1 is paper)
 const LIGHT_WALL_SHADE = { foot: 0.9, top: 0.4 }; // (foot was 1.7, which ran a dark band round the room at the foot of the walls) // the walls' ink at their foot and top, against the rest
 const LIGHT_WALL_MAX = 0.32;
 // Light mode's walls: a pale base ink, a subtle ombré deepening down to the floor, the side walls a
 // touch deeper than the end walls, how much of the room's own shading shows on them, and the fine
 // lines along their corners, tops and feet (with how wide those are, as a share of the wall's height).
-const WALL_INK = { base: 0.02, ombre: 0.16, side: 0.03, shade: 0.1, line: 0.055, seamW: 0.02, lineW: 0.025 };
+const WALL_INK = { base: 0.06, /* base was 0.02 */ ombre: 0.16, side: 0.03, shade: 0.1, line: 0.055, seamW: 0.02, lineW: 0.025 };
 // (first base 0.1, ombre 0.1, side 0.035, shade 0.35: too deep; then base 0.04, ombre 0.09, shade 0.15,
 // line 0.15: the ombré hardly showed on the walls and the edges printed too dark) // and the most ink any bit of wall gets
 const LIGHT_WALL = 0.5; // how much ink light mode gives the walls, against the rest of the room
@@ -124,9 +125,21 @@ const LIGHT_EDGE_IN = 0; // and how far inside the wall tops that fade starts (w
 type Theme = "dark" | "light";
 // Each theme's dots: the greens, then the koi colours as in the pond (level LEVELS +
 // KOI_STEPS * kind + step), then the water's shades (level WATER_BASE + k); and the page colour.
+// In light mode the koi's white (the showa's patches, the tancho's body) is orange instead, since
+// white vanished on the pale water. The rest of each fish keeps its pond colours.
+// (Before, light mode used the pond's colours as they are: ...KOI.flat())
+// Then, to be true to a real koi, the showa became a hi utsuri: black with orange-red (hi) patches
+// and no white. Its white and its red patches are painted the same hi colour, so the fish reads as
+// two colours, hi and sumi. (The tancho, which also used these, is drawn as a pink sakura in light mode.)
+const LIGHT_HI: RGB[] = [[168, 40, 6], [212, 64, 12], [240, 92, 22], [252, 116, 38], [255, 142, 66], [255, 172, 106]];
+const LIGHT_KOI: RGB[][] = [
+  LIGHT_HI, // was orange: [[184, 70, 6], [222, 100, 14], [246, 128, 28], [255, 150, 48], [255, 172, 80], [255, 196, 120]]
+  LIGHT_HI, // was the pond's red: KOI[1]
+  ...KOI.slice(2),
+];
 const THEMES: Record<Theme, { palette: RGB[]; background: RGB }> = {
   dark: { palette: [...ramp(STOPS), ...KOI_DARK.flat(), ...ramp(WATER_STOPS)], background: [9, 9, 9] },
-  light: { palette: [...ramp(LIGHT_STOPS), ...KOI.flat(), ...ramp(LIGHT_WATER_STOPS)], background: [244, 243, 238] },
+  light: { palette: [...ramp(LIGHT_STOPS), ...LIGHT_KOI.flat(), ...ramp(LIGHT_WATER_STOPS)], background: [244, 243, 238] },
 };
 const WATER_BASE = LEVELS + KOI_DARK.flat().length;
 
@@ -323,7 +336,7 @@ const FADE = 0.25; // how far in from the outline the picture starts to dissolve
 // Each dot looks this far out from the middle, as a share of where it sits: under 1 in the
 // middle (things there swell a little) and over 1 towards the edges (things there are squeezed).
 // LENS_MID + LENS_EDGE is the factor halfway out to the sides.
-const LENS_MID = 1.2; // an even zoom out, so the whole room fits inside the dissolving rim
+const LENS_MID = 1.05; // a slight zoom out, so the room fills the page with just its rim dissolving (was 1.2, which left wide margins above and below)
 const LENS_EDGE = 0; // none: straight walls and edges stay straight and crisp
 // The room is drawn offscreen at this many pixels per dot, so the warp has detail to sample.
 const DETAIL = 2; // a whole number, so every dot samples the same spacing and lines keep an even width
@@ -1212,6 +1225,955 @@ function drawRoom(
   ctx.globalAlpha = 1;
 }
 
+
+// ===== Drawing the room off the page's main thread =====
+// A frame of the room is heavy (every dot is coloured afresh), so it's drawn in a background
+// worker (room.worker.ts) on canvases handed over to it: the page itself stays free for scrolling,
+// hovering and clicking however long a frame takes. The page keeps the koi, the pointer and the
+// koi's own layer, and sends the renderer what it needs for each frame. Where a browser can't hand
+// a canvas to a worker, the same renderer runs on the page instead.
+// (Before, all of this lived inside Room's effect and ran on the main thread.)
+
+type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+/** What a koi looks like at one moment: enough to draw it, and the rings off its nose. */
+export type KoiPose = Pick<Fish, "spine" | "phase" | "length" | "width" | "variety" | "patches"> & { speed: number; cruise: number };
+/** Everything the renderer needs from the page for one frame. */
+export type FrameState = {
+  time: number;
+  theme: Theme;
+  hot: SpotId | null;
+  koi: KoiPose[];
+  splashes: { x: number; y: number; t0: number; amp: number }[];
+};
+
+/** Where each dot looks through the lens, and how far it has dissolved at the rim. */
+export function roomLayout(W: number, H: number) {
+  const PAD = Math.round(W * MARGIN * DETAIL);
+  const PW = Math.round(W * DETAIL) + 2 * PAD;
+  const PH = Math.round(H * DETAIL) + 2 * PAD;
+  const warp = new Int32Array(W * H);
+  const warpU = new Float32Array(W * H);
+  const warpV = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const dx = x + 0.5 - W / 2;
+        const dy = y + 0.5 - H / 2;
+        const r2 = (dx * dx + dy * dy) / (Math.max(W, H) / 2) ** 2;
+        const f = LENS_MID + LENS_EDGE * r2;
+        const sx = W / 2 + dx * f;
+        const sy = H / 2 + dy * f;
+        const i = y * W + x;
+        const px = Math.floor(sx * DETAIL) + PAD;
+        const py = Math.floor(sy * DETAIL) + PAD;
+        warp[i] = px >= 0 && py >= 0 && px < PW && py < PH ? py * PW + px : -1;
+        warpU[i] = (sx / W) * VW;
+        warpV[i] = (sy / W) * VW;
+      }
+    }
+  const rim = new Float32Array(W * H);
+  const rimCut = new Float32Array(W * H);
+    // How "on" the screen is at each cell: full inside, dissolving over a band inside the outline.
+        for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        // The dissolve is pushed in and out by blotchy noise at two sizes, so the rim breaks up
+        // into uneven clumps and stray pixels rather than an even gradient.
+        const base = -edgeDistance(x + 0.5, y + 0.5, W, H) / (FADE * Math.min(W, H));
+        const q = 3 / CELL_PX; // noise sizes were set for 3px dots; keep the blotches the same size on screen
+        const wobble = (valueNoise(x, y, 14 * q, 1) - 0.5) * 1.1 + (valueNoise(x, y, 5 * q, 2) - 0.5) * 0.55 + (valueNoise(x, y, 2 * q, 3) - 0.5) * 0.25;
+        const e = Math.max(0, Math.min(1, base + RIM_WOBBLE * wobble * Math.min(1, Math.max(0, 1.3 - base))));
+        rim[y * W + x] = e * e * (3 - 2 * e);
+        // Whether a dot survives is decided against its own random threshold, blended with the
+        // ordered pattern, so the edge is scattered rather than a regular screen.
+        rimCut[y * W + x] = 0.35 * BAYER[(y & 3) * 4 + (x & 3)] + 0.65 * hash(x * 1.7, y * 2.3);
+      }
+    }
+  return { PAD, PW, PH, warp, warpU, warpV, rim, rimCut };
+}
+
+/** The sun through the blinds onto a point (u, v) in the picture at height h, at time t: 0 to 1. */
+export function sunFor(t: number) {
+  const cur = curtains(t);
+  const wx0 = WIN.x0 + cur.left;
+  const wx1 = WIN.x1 - cur.right;
+  return (u: number, v: number, h: number) => {
+    const m = 1 + h * LENS;
+    const fx = C.x + (u - C.x) / m;
+    const fy = C.y + (v - C.y) / m;
+    const d = fy - FLOOR.y0;
+    const hw = h / WALL_H + d / SUN.dy;
+    if (d <= 0 || hw <= WIN.h0 || hw >= WIN.h1) return 0;
+    const xw = sunBack(fx, hw - h / WALL_H);
+    if (xw <= wx0 || xw >= wx1 || Math.abs(xw - (WIN.x0 + WIN.x1) / 2) <= 0.7) return 0;
+    const side = Math.min(1, (xw - wx0) / 1.2, (wx1 - xw) / 1.2);
+    const slat = ((hw - WIN.h0) / SLAT) % 1;
+    return side * (slat < 0.36 ? 0.08 : 1);
+  };
+}
+
+/** Draw the koi into the fish picture (brightness and colour tag), at their depth. */
+export function drawKoiPicture(fctx: CanvasRenderingContext2D, koi: KoiPose[], theme: Theme, W: number, PAD: number, PW: number, PH: number) {
+  const sP = (W * DETAIL) / VW;
+  fctx.setTransform(1, 0, 0, 1, 0, 0);
+  fctx.clearRect(0, 0, PW, PH);
+  const fm = 1 + FISH_H * LENS;
+  fctx.setTransform(sP * fm, 0, 0, sP * fm, PAD + sP * C.x * (1 - fm), PAD + sP * C.y * (1 - fm));
+  // In light mode the tancho is a sakura ogon instead: a real pink koi, all one colour with a
+  // metallic sheen and the ogon's long fins. (Before, every koi was drawn as it is: drawFish(fctx, f))
+  for (const f of koi) drawFish(fctx, theme === "light" && f.variety === "tancho" ? { ...f, variety: "sakura", patches: [] } : f);
+}
+
+/** The room's renderer: give it the two canvases it paints (the dots and the bloom) and a way to make offscreen ones. */
+export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanvas: () => AnyCanvas) {
+  const ctx2d = (c: AnyCanvas, read = false) => c.getContext("2d", read ? { willReadFrequently: true } : undefined) as unknown as CanvasRenderingContext2D;
+  const ctx = ctx2d(canvas);
+  const bctx = ctx2d(bloom);
+  const paper = makeCanvas();
+  const shade = makeCanvas();
+  const heights = makeCanvas(); // the height of walls and the sides of things
+  const fishCanvas = makeCanvas(); // the koi, as brightness and colour tag
+  const pctx = ctx2d(paper, true);
+  const sctx = ctx2d(shade, true);
+  const hctx = ctx2d(heights, true);
+  const fctx = ctx2d(fishCanvas, true);
+  const sprites: Record<string, Uint32Array[]> = {};
+  let theme: Theme = "dark";
+  let PALETTE = THEMES[theme].palette;
+
+  let W = 0;
+  let H = 0;
+  let S = 3;
+  let screen: ImageData | null = null;
+  let screen32 = new Uint32Array(0);
+  let image: ImageData | null = null;
+  let levels = new Uint16Array(0); // 16-bit: with the colour ramps there are more than 256 shades
+  let hgt = new Float32Array(0); // each dot's surface height: -1 nothing, -0.5 a vertical side
+  let alb = new Float32Array(0); // and its painted lightness, for finding edges
+  let rim = new Float32Array(0);
+  let rimCut = new Float32Array(0); // each dot's threshold for surviving at the rim
+  let PW = 0; // size of the offscreen room picture, in pixels
+  let PH = 0;
+  let PAD = 0; // pixels of outside ground round the room in that picture
+  let warp = new Int32Array(0); // for each dot, the offscreen pixel it shows, or -1
+  let warpU = new Float32Array(0); // and where that is in the room, in room units
+  let warpV = new Float32Array(0);
+  // For each dot, where a koi there would be seen (the fish picture's pixel), or -1: sent back to
+  // the page, whose koi layer paints just those dots.
+  let koiAt = new Int32Array(0);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  let fishSun: (u: number, v: number, h: number) => number = () => 0;
+  // From the page, each frame.
+  let koi: KoiPose[] = [];
+  let splashes: FrameState["splashes"] = [];
+  let hot: SpotId | null = null;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  let nowT = 0;
+  const glow: Record<SpotId, number> = { work: 0, music: 0, visitors: 0, theme: 0, about: 0 }; // eased towards it, so things brighten and dim smoothly
+  const cpx = new Float32Array(CGW * CGH);
+  const cpy = new Float32Array(CGW * CGH);
+  const crand = mulberry32(3);
+  const cph = new Float32Array(CGW * CGH * 4).map(() => crand() * Math.PI * 2);
+  const DESK_LAMP = project(37, 38, 0.34);
+  // The tops of the walls, in the picture: light mode fades out beyond them.
+  const [tx0, ty0] = project(FLOOR.x0, FLOOR.y0, WALL_H);
+  const [tx1, ty1] = project(FLOOR.x1, FLOOR.y1, WALL_H);
+  const TOP = { x0: tx0, y0: ty0, x1: tx1, y1: ty1 };
+  const BED_LAMP = project(29, 76, 0.3);
+
+  const resize = (nextW: number, nextH: number, nextS: number) => {
+    if (nextW === W && nextH === H && nextS === S) return;
+    W = nextW;
+    H = nextH;
+    S = nextS;
+    ({ PAD, PW, PH, warp, warpU, warpV, rim, rimCut } = roomLayout(W, H));
+    for (const c of [paper, shade, heights, fishCanvas]) {
+      c.width = PW;
+      c.height = PH;
+    }
+    bloom.width = W;
+    bloom.height = H;
+    canvas.width = W * S;
+    canvas.height = H * S;
+    screen = ctx.createImageData(W * S, H * S);
+    screen32 = new Uint32Array(screen.data.buffer);
+    koiAt = new Int32Array(W * H).fill(-1);
+    image = bctx.createImageData(W, H);
+    levels = new Uint16Array(W * H);
+    hgt = new Float32Array(W * H);
+    alb = new Float32Array(W * H);
+    sprites[theme + S] ??= buildSprites(S, theme);
+  };
+
+  const render = (time: number) => {
+    if (!screen || !image) return;
+    const t = time / 1000;
+    nowT = t;
+    let anyGlow = false;
+    const hotZone = hot && hot !== "theme" ? SPOTS.find((sp) => sp.id === hot)?.zone ?? null : null;
+    for (const sp of SPOTS) {
+      // Full when hovered; the parts you can click keep a faint glow at rest, so they hint
+      // that they open something without shouting about it.
+      const rest = Math.min(0.8, IDLE_GLOW * (sp.id === "music" ? 1.4 : 1)); // every part you can hover; the record player sits in shadow, so a little more
+      glow[sp.id] += ((hot === sp.id ? 1 : rest) - glow[sp.id]) * 0.4;
+      if (glow[sp.id] < 0.01) glow[sp.id] = 0;
+      else anyGlow = true;
+    }
+    // Drift the honeycomb's cell centres.
+    for (let cy = 0; cy < CGH; cy++) {
+      for (let cx = 0; cx < CGW; cx++) {
+        const k = cy * CGW + cx;
+        cpx[k] = (cx - 1 + 0.5 + 0.34 * Math.sin(t * 0.3 + cph[k * 4]) + 0.07 * Math.sin(t * 0.8 + cph[k * 4 + 1])) * CAUSTIC_CELL;
+        cpy[k] = (cy - 1 + 0.5 + 0.34 * Math.cos(t * 0.26 + cph[k * 4 + 2]) + 0.07 * Math.cos(t * 0.7 + cph[k * 4 + 3])) * CAUSTIC_CELL;
+      }
+    }
+    const glintTick = Math.floor(t * 6); // glints re-roll six times a second
+    while (splashes.length && t - splashes[0].t0 > 3.5) splashes.shift();
+    const sP = (W * DETAIL) / VW; // offscreen pixels per room unit
+    drawRoom(pctx, sctx, hctx, sP, PAD, t);
+    // The koi are moved and drawn by stepKoi now (on their own, smoother clock); the room only
+    // reads their picture, for their shadows on the floor.
+    // (Before, they were moved and drawn here, once per room frame:
+    // const dtAll = lastSwim < 0 ? 0 : Math.min(0.25, t - lastSwim); lastSwim = t;
+    // for (let k = 0; k < 4; k++) swimKoi(dtAll / 4); then cleared fctx and drew each fish.)
+    koiAt.fill(-1);
+    const src = pctx.getImageData(0, 0, PW, PH).data;
+    const shadow = sctx.getImageData(0, 0, PW, PH).data;
+    const hmap = hctx.getImageData(0, 0, PW, PH).data;
+    const fishPx = fctx.getImageData(0, 0, PW, PH).data;
+    /** The height of the surface an offscreen pixel shows (99 where it can't be told: above water). */
+    const known = (q: number) => {
+      if (q < 0 || q >= PW * PH) return 99;
+      const g = src[q * 4 + 1];
+      if (g > 0) return (g - 1) / 200;
+      return hmap[q * 4 + 3] > 0 ? (hmap[q * 4] / 255) * 2 : 99;
+    };
+    const heightAt = (q: number) => {
+      const h = known(q);
+      if (h !== 99) return h;
+      // Thin ink lines (board seams, the rug's weave) carry no height of their own: they lie
+      // on whatever surface is beside them.
+      let best = 99;
+      for (const d of [2, -2, 2 * PW, -2 * PW, 4, -4, 4 * PW, -4 * PW]) best = Math.min(best, known(q + d));
+      return best;
+    };
+    /** Sun through the blinds onto a point at (u, v) in the picture, at height h: 0 to 1. */
+    const sunAt = (u: number, v: number, h: number) => {
+      const m = 1 + h * LENS;
+      const fx = C.x + (u - C.x) / m;
+      const fy = C.y + (v - C.y) / m;
+      const d = fy - FLOOR.y0;
+      const hw = h / WALL_H + d / SUN.dy;
+      if (d <= 0 || hw <= WIN.h0 || hw >= WIN.h1) return 0;
+      const xw = sunBack(fx, hw - h / WALL_H);
+      if (xw <= wx0 || xw >= wx1 || Math.abs(xw - (WIN.x0 + WIN.x1) / 2) <= 0.7) return 0;
+      const side = Math.min(1, (xw - wx0) / 1.2, (wx1 - xw) / 1.2);
+      const slat = ((hw - WIN.h0) / SLAT) % 1;
+      return side * (slat < 0.36 ? 0.08 : 1);
+    };
+    fishSun = sunAt;
+    // Each koi's head, for the rings it pushes out across the surface.
+    const heads = koi.map((f) => {
+      const [hx, hy] = project(f.spine[0].x, f.spine[0].y, WATER_H);
+      return { x: hx, y: hy, s: Math.min(1, f.speed / f.cruise) };
+    });
+    const out = image.data;
+    const last = LEVELS - 1;
+    const cur = curtains(t);
+    const wx0 = WIN.x0 + cur.left;
+    const wx1 = WIN.x1 - cur.right;
+    const sprite = (sprites[theme + S] ??= buildSprites(S, theme));
+
+    // First pass: what surface each dot lands on, so edges and drop shadows can be found.
+    for (let i = 0; i < W * H; i++) {
+      const j = warp[i];
+      const p = j * 4;
+      if (j < 0 || src[p + 3] < 13) {
+        hgt[i] = -1;
+        alb[i] = 0;
+        continue;
+      }
+      alb[i] = src[p] / 255;
+      const g = src[p + 1];
+      if (src[p + 2] > 128) hgt[i] = 0.5;
+      else if (g > 0) hgt[i] = (g - 1) / 200;
+      else if (hmap[p + 3] === 0 && heightAt(j) !== 99) hgt[i] = heightAt(j); // an ink line, lying flat
+      else hgt[i] = -0.5;
+    }
+    // How far each wet dot is from the nearest dry one (walls, furniture above the water), in
+    // dots, capped: two sweeps of a chamfer distance. It draws the lapping shoreline.
+    /**
+     * Whether a point in the picture lies under the water's surface: the floor's rectangle seen at
+     * the water's height, so the water ends in straight edges along every wall (anything lower
+     * than the surface but outside it, like the foot of a wall, stays dry).
+     */
+    const mW = 1 + WATER_H * LENS;
+    const inWater = (u: number, v: number) => {
+      const wx = C.x + (u - C.x) / mW;
+      const wy = C.y + (v - C.y) / mW;
+      // How far inside the edge, in room units; across a narrow band either side of it the
+      // water breaks up dot by dot, so its edge reads as pixelated rather than ruled.
+      const d = Math.min(wx - FLOOR.x0, FLOOR.x1 - wx, wy - FLOOR.y0, FLOOR.y1 - wy);
+      if (d >= WATER_EDGE) return true;
+      if (d <= -WATER_EDGE) return false;
+      return hash(Math.round(u * 1.7), Math.round(v * 1.7)) < 0.5 + (0.5 * d) / WATER_EDGE;
+    };
+    /**
+     * Under water: below the surface, or the foot of a wall between the floor's edge and the
+     * surface's edge (furniture, marked in the height map, never counts as wall).
+     */
+    const wetAt = (u: number, v: number, h: number, j: number) => {
+      if (!inWater(u, v)) return false;
+      // Anywhere a standing piece of furniture covers is dry, whatever else was drawn over it.
+      if (hmap[j * 4 + 1] >= 128 && hmap[j * 4 + 3] > 0) return false;
+      const upright = src[j * 4 + 1] === 0;
+      const insideFloor = u > FLOOR.x0 && u < FLOOR.x1 && v > FLOOR.y0 && v < FLOOR.y1;
+      // Flat things lower than the surface: the floor and whatever lies on it (and the ink lines
+      // drawn on them, which carry no height of their own and take their surroundings').
+      if (!upright) return h < WATER_H;
+      if (hmap[j * 4 + 3] === 0) return true; // an ink line: it lies on whatever is around it
+      // Upright: never the sides of furniture that rises out of the water (marked as it's drawn),
+      // nor a glowing screen; otherwise below the surface, or the foot of a bare wall.
+      if (hmap[j * 4 + 1] >= 128 || src[j * 4 + 2] > 128) return false;
+      return h < WATER_H || (!insideFloor && h < 99);
+    };
+    const SHORE = Math.round(6 * (3 / CELL_PX)); // about 18 CSS px
+    const SHORE_FAR = SHORE * 4; // how far the water's shading from its edges reaches
+    const shore = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      const j = warp[i];
+      // Ink lines carry no height (99); they lie on whatever is around them, so count them wet.
+      const hj = j < 0 || src[j * 4 + 3] < 13 ? 0 : heightAt(j);
+      shore[i] = (hj === 99 ? inWater(warpU[i], warpV[i]) : j >= 0 && wetAt(warpU[i], warpV[i], hj, j)) ? SHORE_FAR : 0;
+    }
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        let d = shore[i];
+        if (d === 0) continue;
+        if (x > 0) d = Math.min(d, shore[i - 1] + 1);
+        if (y > 0) d = Math.min(d, shore[i - W] + 1);
+        if (x > 0 && y > 0) d = Math.min(d, shore[i - W - 1] + 1.41);
+        if (x + 1 < W && y > 0) d = Math.min(d, shore[i - W + 1] + 1.41);
+        shore[i] = d;
+      }
+    }
+    for (let y = H - 1; y >= 0; y--) {
+      for (let x = W - 1; x >= 0; x--) {
+        const i = y * W + x;
+        let d = shore[i];
+        if (d === 0) continue;
+        if (x + 1 < W) d = Math.min(d, shore[i + 1] + 1);
+        if (y + 1 < H) d = Math.min(d, shore[i + W] + 1);
+        if (x + 1 < W && y + 1 < H) d = Math.min(d, shore[i + W + 1] + 1.41);
+        if (x > 0 && y + 1 < H) d = Math.min(d, shore[i + W - 1] + 1.41);
+        shore[i] = d;
+      }
+    }
+    const hAt = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : hgt[y * W + x]);
+    /**
+     * Light mode keeps furniture and the doorway whole: they never fade or dissolve at the rim.
+     * The doorway is the opening the door stands in and the hall seen through it.
+     */
+    /** Whether a dot shows a piece of furniture: a raised top, or a side marked as it was drawn. */
+    const hmapFurn = (i: number, j: number) =>
+      hgt[i] > 0.03 ? hgt[i] < 0.5 || hgt[i] > 0.5 : hgt[i] === -0.5 && hmap[j * 4 + 1] >= 128 && hmap[j * 4 + 3] > 0;
+    /** The height of a furniture side at this dot (from the height map), or -1 if it isn't one. */
+    const sideH = (ii: number) => {
+      const jj = warp[ii];
+      if (jj < 0 || hgt[ii] !== -0.5 || hmap[jj * 4 + 1] < 128 || hmap[jj * 4 + 3] === 0) return -1;
+      return (hmap[jj * 4] / 255) * 2;
+    };
+    /** Whether a dot shows the door, its frame or the hall behind it. */
+    const doorAt = (i: number, j: number, u: number, v: number) => {
+      const hd = hgt[i] > 0.03 ? hgt[i] : heightAt(j);
+      if (!(hd >= 0 && hd < 99)) return false;
+      const md = 1 + hd * LENS;
+      const rx = C.x + (u - C.x) / md;
+      const ry = C.y + (v - C.y) / md;
+      // (Generous, since the tall frame's height is only known roughly.)
+      return rx > DOOR.x0 - FRAME.width - 1.5 && rx < DOOR.x1 + FRAME.width + 1.5 && ry > FLOOR.y1 - FRAME.depth - 1.5 && ry < FLOOR.y1 + 4;
+    };
+    const keptAt = (i: number, j: number, u: number, v: number, wet: boolean) => {
+      const hd = hgt[i] > 0.03 ? hgt[i] : hgt[i] === -0.5 || wet ? heightAt(j) : -1;
+      if (!(hd >= 0 && hd < 99)) return false;
+      const md = 1 + hd * LENS;
+      const rx = C.x + (u - C.x) / md;
+      const ry = C.y + (v - C.y) / md;
+      // Upright surfaces: furniture marked itself in the height map as it was drawn. Flat ones:
+      // a top standing inside the floor.
+      const furniture = !wet && (hgt[i] === -0.5 ? hmap[j * 4 + 1] > 128 : hd > 0.03 && rx > FLOOR.x0 + 0.4 && rx < FLOOR.x1 - 0.4 && ry > FLOOR.y0 + 0.4 && ry < FLOOR.y1 - 0.4);
+      // The door and its doorway are handled on their own (see doorAt).
+      return furniture && !doorAt(i, j, u, v);
+    };
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const o = i * 4; // this dot, in the bloom image
+        const j0 = warp[i];
+        let j = j0;
+        let p = j * 4; // the offscreen pixel it shows
+        const on = rim[i];
+        const n = BAYER[(y & 3) * 4 + (x & 3)];
+        const a = j < 0 ? 0 : src[p + 3] / 255;
+        if (a < 0.05 || (on <= rimCut[i] && !(theme === "light" && (keptAt(i, j, warpU[i], warpV[i], wetAt(warpU[i], warpV[i], heightAt(j), j)) || doorAt(i, j, warpU[i], warpV[i]))))) {
+          levels[i] = 0;
+          out[o + 3] = 0;
+          continue;
+        }
+        const u = warpU[i];
+        const v = warpV[i];
+
+        // ===== Under the water? =====
+        let hs = heightAt(j);
+        let koiShadow = 0; // how much a koi shades this bit of floor, 0 to 1
+        let waterline = false; // a dot on the line where the water meets furniture or a wall
+        const wet = j >= 0 && wetAt(u, v, hs, j);
+        // The foot of a wall under the water's edge: as deep as the floor beside it, so it shades
+        // like the rest of the water (its own height would read as above the surface).
+        if (wet && hs >= WATER_H) hs = 0;
+        let gx = 0;
+        let gy = 0;
+        if (wet) {
+          // The surface: a few slow swells crossing the room, plus rings off each koi's nose.
+          const a1 = u * 0.9 + v * 0.35 + t * 1.3;
+          const a2 = -u * 0.4 + v * 0.8 - t * 1.1 + 1.7;
+          const a3 = u * 0.25 - v * 1.3 + t * 0.9 + 4.1;
+          gx = 0.9 * Math.cos(a1) - 0.4 * Math.cos(a2) + 0.25 * Math.cos(a3);
+          gy = 0.35 * Math.cos(a1) + 0.8 * Math.cos(a2) - 1.3 * Math.cos(a3);
+          for (const hd of heads) {
+            const dx = u - hd.x;
+            const dy = v - hd.y;
+            const d = Math.hypot(dx, dy) || 0.01;
+            if (d < 14) {
+              const w = Math.cos(d * 1.4 - t * 6) * Math.exp(-d / 4.5) * hd.s * 2.2;
+              gx += (dx / d) * w;
+              gy += (dy / d) * w;
+            }
+          }
+          // Rings from taps and gulps, spreading out and dying away.
+          for (const sp of splashes) {
+            const age = t - sp.t0;
+            const dx = u - sp.x;
+            const dy = v - sp.y;
+            const d = Math.hypot(dx, dy) || 0.01;
+            const front = age * 9;
+            if (d < front + 3) {
+              const w = Math.cos((d - front) * 1.3) * Math.exp(-((d - front) ** 2) / 10) * Math.exp(-age * 1.1) * sp.amp * 2.6;
+              gx += (dx / d) * w;
+              gy += (dy / d) * w;
+            }
+          }
+          // Refraction: what lies below seems to shift with the slope of the surface above it,
+          // more the deeper it is.
+          const ref = 0.12 + 0.22 * Math.min(1, (WATER_H - Math.max(0, hs)) / WATER_H); // gentle, so edges below don't break up
+          const ox = Math.round(gx * ref * sP);
+          const oy = Math.round(gy * ref * sP);
+          const jx = (j % PW) + ox;
+          const jy = Math.floor(j / PW) + oy;
+          if (jx >= 0 && jy >= 0 && jx < PW && jy < PH) {
+            const j2 = jy * PW + jx;
+            const h2 = heightAt(j2);
+            if (h2 < WATER_H && src[j2 * 4 + 3] > 12) {
+              j = j2;
+              p = j * 4;
+              hs = h2;
+            }
+          }
+        }
+
+        // ===== Where a koi would show, if one is swimming between here and the surface =====
+        // (The koi layer paints them; the room draws the water underneath.)
+        if (wet && hs < FISH_H) {
+          // Barely bent by the water, so the fish keep their shape.
+          const fj = j0 + Math.round(gx * 0.12 * sP) + Math.round(gy * 0.12 * sP) * PW;
+          if (fj >= 0 && fj < PW * PH) koiAt[i] = fj;
+        }
+        // Before, the koi were painted straight into the room's dots here:
+        if (false as boolean) {
+          const fq = (j0 + Math.round(gx * 0.12 * sP) + Math.round(gy * 0.12 * sP) * PW) * 4;
+          const fa = fq >= 0 && fq < fishPx.length ? fishPx[fq + 3] / 255 : 0;
+          if (fa > 0.4) {
+            const lum = fishPx[fq] / 255;
+            const kind = koiKindOf(fishPx[fq + 2]);
+            // The blinds' stripes, softened by the water above, so they wash over the fish
+            // instead of lining it.
+            const sunF = (sunAt(u, v - 1.4, FISH_H) + sunAt(u, v, FISH_H) + sunAt(u, v + 1.4, FISH_H) + sunAt(u, v - 0.7, FISH_H) + sunAt(u, v + 0.7, FISH_H)) / 5;
+            const ripple = Math.max(0, Math.sin(u * 1.7 + t * 1.2 + Math.sin(v * 1.3 - t)) * Math.sin(v * 1.5 - t * 0.9 + Math.sin(u * 1.1 + t * 0.7)));
+            let fl = lum * (0.66 + 0.3 * sunF + 0.12 * ripple) * (0.5 + 0.5 * on);
+            fl = Math.max(0, Math.min(1, fl));
+            const step = Math.max(0, Math.min(KOI_STEPS - 1, Math.floor(fl * (KOI_STEPS - 1) + n)));
+            const lvl = LEVELS + KOI_STEPS * kind + step;
+            levels[i] = lvl;
+            const col = PALETTE[lvl];
+            out[o] = col[0];
+            out[o + 1] = col[1];
+            out[o + 2] = col[2];
+            out[o + 3] = 255;
+            continue;
+          }
+        }
+
+        let albedo = (src[p] / 255) * a;
+        if (wet) {
+          // Seen through the water, the floor goes soft: average the paper around this point,
+          // wider the deeper it lies, taking only what is underwater too so furniture above
+          // the surface doesn't bleed into it.
+          const reach = sP * BLUR * (theme === "light" ? LIGHT_SEE.blur : WATER_SEE.blur) * (0.6 + 0.6 * Math.min(1, (WATER_H - Math.max(0, hs)) / WATER_H));
+          const jx = j % PW;
+          const jy = (j - jx) / PW;
+          let sum = albedo;
+          let wsum = 1;
+          // Two rings of taps, each turned a little from the other so they fill in between.
+          for (let ring = 1; ring <= 2; ring++) {
+            const rr = (reach * ring) / 2;
+            const w = ring === 1 ? 1 : 0.7;
+            for (let k = 0; k < 8; k++) {
+              const ang = (k + (ring === 2 ? 0.5 : 0)) * (Math.PI / 4);
+              const qx = Math.round(jx + Math.cos(ang) * rr);
+              const qy = Math.round(jy + Math.sin(ang) * rr);
+              if (qx < 0 || qy < 0 || qx >= PW || qy >= PH) continue;
+              const q = qy * PW + qx;
+              if (src[q * 4 + 3] < 13 || heightAt(q) >= WATER_H) continue;
+              sum += (src[q * 4] / 255) * (src[q * 4 + 3] / 255) * w;
+              wsum += w;
+            }
+          }
+          albedo = sum / wsum;
+        }
+        let L: number;
+        let sunHere = 0;
+        if (src[p + 2] > 128) {
+          L = albedo; // gives off its own light
+        } else {
+          // Sun: trace this point back up towards the window.
+          let sun = 0;
+          let occlusion = 1; // how much of the room's soft ambient light reaches here
+          const g = src[p + 1];
+          if (g > 0) {
+            const h = (g - 1) / 200;
+            const m = 1 + h * LENS;
+            const fx = C.x + (u - C.x) / m;
+            const fy = C.y + (v - C.y) / m;
+            if (h < 0.03) {
+              // The floor darkens into the corners and along the foot of each wall, and under
+              // and around furniture.
+              const wall = Math.min(fx - FLOOR.x0, FLOOR.x1 - fx, fy - FLOOR.y0, FLOOR.y1 - fy);
+              const ao = Math.max(0, Math.min(1, wall / 10));
+              occlusion = (0.5 + 0.5 * ao * ao * (3 - 2 * ao)) * (shadow[p + 3] > 120 ? 0.72 : 1);
+              // On paper the water keeps one even tint right up to the walls, so its edge there is
+              // crisp instead of fading in as the floor darkens along their foot.
+              if (theme === "light" && wet) occlusion = shadow[p + 3] > 120 ? 0.72 : 1;
+            }
+            const d = fy - FLOOR.y0;
+            const hw = h / WALL_H + d / SUN.dy; // where on the window the ray comes from, as a share of the wall
+            if (d > 0 && hw > WIN.h0 && hw < WIN.h1) {
+              const xw = sunBack(fx, hw - h / WALL_H);
+              if (xw > wx0 && xw < wx1 && Math.abs(xw - (WIN.x0 + WIN.x1) / 2) > 0.7) {
+                // Soft at the sides, broken into stripes by the slats.
+                const side = Math.min(1, (xw - wx0) / 1.2, (wx1 - xw) / 1.2);
+                const slat = ((hw - WIN.h0) / SLAT) % 1;
+                sun = side * (slat < 0.36 ? 0.08 : 1);
+                if (h < 0.03 && shadow[p + 3] > 120) sun = 0;
+              }
+            }
+            if (wet) {
+              // Underwater the blinds' stripes and the shadows go soft too: gather the sun from a
+              // little patch around this point instead of one exact ray.
+              const R = 1.6;
+              const pxR = Math.round(R * sP);
+              const jx = j % PW;
+              const jy = (j - jx) / PW;
+              let acc = 0;
+              for (let a2 = -1; a2 <= 1; a2++) {
+                for (let b2 = -1; b2 <= 1; b2++) {
+                  let s2 = sunAt(u + a2 * R, v + b2 * R, h);
+                  const qx = jx + a2 * pxR;
+                  const qy = jy + b2 * pxR;
+                  if (h < 0.03 && qx >= 0 && qy >= 0 && qx < PW && qy < PH && shadow[(qy * PW + qx) * 4 + 3] > 120) s2 = 0;
+                  acc += s2;
+                }
+              }
+              sun = acc / 9;
+            }
+          }
+          // Sunlight bounced off the floor warms the whole room a little, most near the patch.
+          const bounce = Math.exp(-((u - 60) ** 2 + (v - 72) ** 2) / 1500);
+          // The two lamps: the desk lamp over the papers and the bedside one.
+          const desk = ((u - DESK_LAMP[0]) ** 2 + (v - DESK_LAMP[1]) ** 2) / 70;
+          const bed = ((u - BED_LAMP[0]) ** 2 + (v - BED_LAMP[1]) ** 2) / 55;
+          const lamps = 0.55 * Math.exp(-desk) + 0.4 * Math.exp(-bed);
+          sunHere = sun;
+          L = albedo * ((0.45 + 0.42 * bounce) * occlusion + 1.1 * lamps + 1.3 * SUN_BRIGHT * sun);
+
+          // Depth: tops of furniture catch more of the room's light than the floor, their edges
+          // facing the window shine, their sides fall into shade, and they drop a shadow south.
+          const hh = hgt[i];
+          if (hh > 0.03) {
+            L *= 1.18;
+            const north = hAt(x, y - 1);
+            if (north < hh - 0.02) L += 0.1 * albedo + 0.03;
+          } else if (hh === -0.5) {
+            // A wall (or a furniture side). Walls brighten from their dark foot up to their top,
+            // so their height reads; how far a point sits outside the floor says how high it is.
+            const ox = Math.max(FLOOR.x0 - u, u - FLOOR.x1) / ((C.x - FLOOR.x0) * LENS * WALL_H);
+            const oy = Math.max(FLOOR.y0 - v, v - FLOOR.y1) / ((C.y - FLOOR.y0) * LENS * WALL_H);
+            const up = Math.max(0, Math.min(1, Math.max(ox, oy)));
+            // Near the top they sink back into shadow, so the rim fades gently and the eye stays
+            // on the floor and furniture.
+            const top = Math.max(0, Math.min(1, (up - 0.55) / 0.45));
+            L *= ox > 0 || oy > 0 ? WALL_BRIGHT * (0.55 + 0.6 * up) * (1 - 0.35 * top * top * (3 - 2 * top)) : 0.72;
+          } else {
+            let cast = 0;
+            for (let k = 1; k <= 3; k++) {
+              if (hAt(x, y - k) > hh + 0.06 || hAt(x - k, y - k) > hh + 0.06) cast = Math.max(cast, 1 - (k - 1) * 0.28);
+            }
+            L *= 1 - 0.45 * cast;
+          }
+        }
+        // Ink outlines wherever the painted surface changes, so pieces read against each other.
+        const ar = x + 1 < W ? alb[i + 1] : alb[i];
+        const ad = y + 1 < H ? alb[i + W] : alb[i];
+        const al = x > 0 ? alb[i - 1] : alb[i];
+        const au = y > 0 ? alb[i - W] : alb[i];
+        const edge = Math.max(Math.abs(alb[i] - ar), Math.abs(alb[i] - ad), Math.abs(alb[i] - al), Math.abs(alb[i] - au));
+        if (edge > 0.12 && alb[i] < Math.max(ar, ad, al, au) && (!wet || theme === "light" || WATER_SEE.edges < 1)) L *= wet ? (theme === "light" ? LIGHT_SEE.edges : WATER_SEE.edges) : theme === "light" ? LIGHT_OUTLINE : 0.62; // on paper the floor's edges show faintly through the water
+
+        if (wet) {
+          const depth = WATER_H - Math.max(0, hs);
+          // Water swallows light the deeper it goes, and flattens what lies below, so the floor
+          // reads as seen through something rather than as the floor itself.
+          L = L * (0.5 + 0.5 * Math.exp(-depth * 8));
+          L = 0.07 + (L - 0.07) * (theme === "light" ? LIGHT_SEE.keep : WATER_SEE.keep);
+          // Caustics: the rippling surface gathers the light into a moving net on the floor,
+          // brightest where the sun comes through.
+          // Two sets of wavy ridges, each bent by the other, cross into a net of thin bright lines.
+          // The pond's honeycomb: bright along the walls between drifting cells, bent into curves.
+          const wx = u + Math.sin(v * CAUSTIC_WARP_F + t * 0.4) * CAUSTIC_WARP;
+          const wy = v + Math.sin(u * CAUSTIC_WARP_F - t * 0.35) * CAUSTIC_WARP;
+          const cgx = Math.floor(wx / CAUSTIC_CELL) + 1;
+          const cgy = Math.floor(wy / CAUSTIC_CELL) + 1;
+          let f1 = 1e9;
+          let f2 = 1e9;
+          for (let oy = -1; oy <= 1; oy++) {
+            const gy2 = cgy + oy;
+            if (gy2 < 0 || gy2 >= CGH) continue;
+            for (let ox = -1; ox <= 1; ox++) {
+              const gx2 = cgx + ox;
+              if (gx2 < 0 || gx2 >= CGW) continue;
+              const k = gy2 * CGW + gx2;
+              const ddx = cpx[k] - wx;
+              const ddy = cpy[k] - wy;
+              const d = ddx * ddx + ddy * ddy;
+              if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+            }
+          }
+          const ce = (Math.sqrt(f2) - Math.sqrt(f1)) / (CAUSTIC_CELL * 0.075);
+          const caustic = Math.exp(-ce * ce * 1.4) * 0.85 + Math.exp(-ce * 0.7) * 0.15;
+          // Sun glints blinking on and off along the bright lines, as in the pond.
+          // (On paper they sparkle across all the open water, as on the pond, not only in the sun.)
+          // (Light mode's are off now; they were:
+          // if (caustic > 0.55 && (sunHere > 0.3 || theme === "light") && hash(x + glintTick * 31, y - glintTick * 17) > (theme === "light" ? 0.9 : 0.95)) L += theme === "light" ? 0.45 : 0.2;)
+          if (theme === "dark" && caustic > 0.55 && sunHere > 0.3 && hash(x + glintTick * 31, y - glintTick * 17) > 0.95) L += 0.2;
+          L += caustic * (0.07 + 0.12 * albedo + 0.5 * sunHere * albedo);
+          // The koi's shadows on the floor, as in the pond: thrown down and to the right, a clear
+          // way from each fish, soft-edged, and darker where the sun comes through. A point is in
+          // shadow if a fish is up and to the left of it, so look back that way.
+          if (hs < FISH_H) {
+            const depthK = (FISH_H - Math.max(0, hs)) / FISH_H; // shallower floor, shorter shadow
+            const bx = (p >> 2) % PW - Math.round(KOI_SHADOW.x * depthK * sP);
+            const by = Math.floor((p >> 2) / PW) - Math.round(KOI_SHADOW.y * depthK * sP);
+            let fs = 0;
+            for (const [ox, oy, w] of [[0, 0, 0.4], [1, 0, 0.15], [-1, 0, 0.15], [0, 1, 0.15], [0, -1, 0.15]] as const) {
+              const qx = bx + ox;
+              const qy = by + oy;
+              if (qx >= 0 && qy >= 0 && qx < PW && qy < PH) fs += (fishPx[(qy * PW + qx) * 4 + 3] / 255) * w;
+            }
+            koiShadow = Math.min(1, fs * (1 + 0.4 * sunHere)); // laid on last, below
+          }
+          // The surface: sun on the water, broken by the blinds into stripes that glint as the
+          // water moves, and a faint sheen everywhere else.
+          const sunW = (sunAt(u, v - 0.6, WATER_H) + sunAt(u, v, WATER_H) + sunAt(u, v + 0.6, WATER_H)) / 3;
+          const glint = Math.max(0, Math.min(1, (gx * 0.45 - gy * 0.75) * 0.5)) ** 3;
+          L += SUN_BRIGHT * sunW * (0.15 + 1.1 * glint) + 0.025;
+          // Crests of the swell catch the room's light everywhere: long soft bands drifting
+          // across the whole surface, and the troughs between them dip a little darker.
+          const slope = -(gx * 0.6 + gy * 0.8) / 2.2;
+          L += Math.max(0, Math.min(1, slope)) ** 2 * 0.2 - Math.max(0, Math.min(1, -slope)) ** 2 * 0.05;
+          // The shoreline: a bright lapping edge where the water meets the walls and furniture,
+          // with a ripple or two travelling out from it.
+          const sd = shore[i];
+          if (sd < SHORE && theme === "dark") { // (on paper it softened the water's edge at the walls)
+            const fall = 1 - sd / SHORE;
+            const lap = 0.5 + 0.5 * Math.sin(sd * 1.6 - t * 2.4 + (u + v) * 0.15);
+            L += fall * fall * fall * (0.015 + 0.045 * lap); // just a faint lapping glow, no hard line
+          }
+          // The waterline: where the surface meets a piece of furniture or a wall, a thin bright
+          // line of water, so you can see how deep everything stands.
+          // Measured on the surface itself, against each piece's footprint, so the line runs
+          // dead straight along every side rather than following the dots. (Night only: on paper it
+          // was tried as a fine deeper line, if (theme === "light" || theme === "dark") {.)
+          if (theme === "dark") {
+            const wx = C.x + (u - C.x) / mW;
+            const wy = C.y + (v - C.y) / mW;
+            const reach = WATERLINE.width * (VW / W);
+            for (const [x0, y0, x1, y1] of WATERLINE_PIECES) {
+              const dd = Math.hypot(Math.max(x0 - wx, 0, wx - x1), Math.max(y0 - wy, 0, wy - y1));
+              if (dd < reach) {
+                waterline = true;
+                break;
+              }
+            }
+          }
+          // Shallower water near its edges lets more light through, so it shades off softly.
+          if (theme === "dark") L *= 1 + 0.35 * (1 - Math.min(1, sd / SHORE_FAR));
+        }
+        // The parts you can hover glow faintly, with a slow breath, and light up when hovered.
+        // At night that's more light; on paper it's more ink (below), so it reads the same way.
+        let spotGlow = 0;
+        let doorLift = 0;
+        let hoverPiece = false; // this dot is part of the piece being hovered
+        let sparkle = 0; // a glint of glitter on a piece of furniture
+        let clickable = false; // this dot is part of a piece you can hover
+        let glitterScale = 1; // the desk, full of edges, glints a little less
+        if (anyGlow && !wet) {
+          const hd = hgt[i] > 0.03 ? hgt[i] : hgt[i] === -0.5 ? heightAt(j) : -1;
+          if (hd > 0 && hd < 99) {
+            const md = 1 + hd * LENS;
+            const dxr = C.x + (u - C.x) / md;
+            const dyr = C.y + (v - C.y) / md;
+            for (const sp of SPOTS) {
+              const g = glow[sp.id];
+              const z = sp.zone;
+              if (g > 0 && hd > sp.minH && dxr > z.x0 && dxr < z.x1 && dyr > z.y0 && dyr < z.y1) {
+                const breath = 1; // steady: no pulsing
+                spotGlow = g * breath;
+                // While hovered, the piece itself dims a little so the label reads over it, and the
+                // light stays on everything round it (the wall, the floor beside it).
+                const dim = hot === sp.id && (hmapFurn(i, j) || sp.id === "visitors");
+                if (dim) hoverPiece = true; // settled to one common level once the rim is applied
+                if (hmapFurn(i, j) || sp.id === "visitors") {
+                  clickable = true;
+                  if (theme === "dark") L *= 1 + CLICK_LIFT; // the pieces you can open sit a little brighter
+                  glitterScale = sp.id === "work" ? GLITTER.desk : 1;
+                }
+                else if (theme === "dark") L = L * (1 + 0.45 * spotGlow) + 0.06 * spotGlow;
+                // The door sits down in the dark rim, so it gets its own lift after the rim (below).
+                if (sp.id === "visitors") doorLift = 1;
+                break;
+              }
+            }
+          }
+        }
+        // Glitter: dots that catch the light and twinkle off, scattered differently each moment.
+        // The pieces you can hover glint mostly along their edges, with the odd glint inside;
+        // the rest of the furniture only now and then, so the clickable ones stand apart.
+        if (clickable || (!wet && hmapFurn(i, j))) {
+          const hc = hgt[i];
+          const edgeHere =
+            Math.abs(hAt(x + 1, y) - hc) > 0.02 || Math.abs(hAt(x - 1, y) - hc) > 0.02 || Math.abs(hAt(x, y + 1) - hc) > 0.02 || Math.abs(hAt(x, y - 1) - hc) > 0.02;
+          const chance = clickable ? (edgeHere ? GLITTER.edge : GLITTER.inside) * glitterScale : GLITTER.other;
+          const tw = Math.floor(t * GLITTER.rate);
+          if (hash(x * 1.3 + tw * 37.1, y * 0.7 - tw * 19.7) > 1 - chance) sparkle = clickable ? GLITTER.strength : GLITTER.strength * 0.6;
+        }
+        if (theme === "dark") L = L * EXPOSURE + EXPOSURE_LIFT; // the whole room a touch brighter
+        // A gentle S-curve: deeper darks, brighter lights, livelier middle.
+        L = Math.max(0, L);
+        L = Math.min(1.2, L);
+        const c = Math.min(1, L);
+        L = c * c * (3 - 2 * c) * 0.45 + L * 0.55;
+        L += (hash(x, y) - 0.5) * 0.035; // paper grain
+        // The koi's shadows go on last, so the water's sparkle doesn't wash them out.
+        if (koiShadow > 0 && theme === "dark") L *= 1 - KOI_SHADOW.dark * koiShadow;
+        if (theme === "light") {
+          // Ink instead of light: stretch the room's brightness across the ink ramp, the
+          // brightest spots on bare paper and the darkest in the deepest ink, then let the rim
+          // fade back to paper.
+          let ink = Math.min(1, Math.max(0, (INK.paper - L) / (INK.paper - INK.deep)));
+          // Furniture gets its own, wider range: tops pale where the light falls and deeper away
+          // from it, sides clearly in shade, so each piece reads as a solid with form.
+          const furn = !wet && hmapFurn(i, j);
+          if (furn) {
+            ink = Math.min(1, Math.max(0, (FURN_INK.paper - L) / (FURN_INK.paper - FURN_INK.deep)));
+            // The same treatment wherever a piece stands: tops a touch lighter, sides a touch deeper,
+            // and the far, shadowed end of the room lifted, so nothing lower down prints heavier.
+            const far = Math.min(1, Math.max(0, (v - FLOOR.y0) / (FLOOR.y1 - FLOOR.y0)));
+            ink *= 1 - 0.35 * far;
+            ink = hgt[i] > 0.03 ? ink * 0.85 : Math.min(1, ink * 1.08 + 0.03);
+            ink = Math.min(1, Math.max(0, 0.5 + (ink - 0.5) * FURN_CONTRAST.gain + FURN_CONTRAST.lift));
+          }
+          if (wet) {
+            ink *= LIGHT_SEE.ink; // clear water: a light tint over the floor
+            // Deeper where it meets the walls and furniture, clearing towards the open middle, so
+            // the water has shape and its edges read without a hard line.
+            // (Off now: the water is one even tint, its edges crisp against the walls and furniture.
+            // const sdN = Math.min(1, shore[i] / SHORE_FAR);
+            // ink *= LIGHT_SEE.middle + (LIGHT_SEE.edge - LIGHT_SEE.middle) * (1 - sdN * sdN * (3 - 2 * sdN));)
+            ink *= LIGHT_SEE.middle;
+            ink += koiShadow * KOI_SHADOW.light * (1 - ink); // the koi's shadows, inked in
+          }
+          const kept = keptAt(i, j, u, v, wet);
+          // The walls recede at night because they're dim; in ink, dim would mean the most
+          // colour, so the walls (upright surfaces outside the floor) print much lighter.
+          let walled = false; // a dot on the walls (or on something hung there)
+          if (!wet && !kept && hgt[i] === -0.5 && !doorAt(i, j, u, v) && (u < FLOOR.x0 || u > FLOOR.x1 || v < FLOOR.y0 || v > FLOOR.y1))
+          {
+            walled = true;
+            // Capped, so the corner seams don't print as dark bars; then shaded from a deeper
+            // ink at the foot of the wall to a pale one at its top.
+            const ox = Math.max(FLOOR.x0 - u, u - FLOOR.x1) / ((C.x - FLOOR.x0) * LENS * WALL_H);
+            const oy = Math.max(FLOOR.y0 - v, v - FLOOR.y1) / ((C.y - FLOOR.y0) * LENS * WALL_H);
+            const up = Math.max(0, Math.min(1, Math.max(ox, oy)));
+            // (It was the room's own ink, capped and shaded, which came out flat with no edges:
+            // ink = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX) * (LIGHT_WALL_SHADE.top + (LIGHT_WALL_SHADE.foot - LIGHT_WALL_SHADE.top) * (1 - up));)
+            // Now a pale wash of their own: a soft ombré from the foot up, the side walls a shade
+            // apart from the end walls, and fine lines where they meet each other, the floor and the top.
+            const shared = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX); // the room's light and shade on them, kept faintly
+            const sideWall = ox > oy; // east and west, against north and south
+            const seam = Math.abs(ox - oy) < WALL_INK.seamW && up > 0.02; // the corner where two walls meet
+            const rim = up > 1 - WALL_INK.lineW || up < WALL_INK.lineW; // their top and their foot
+            ink =
+              WALL_INK.base +
+              WALL_INK.ombre * (1 - up) * (1 - up * 0.35) + // the ombré: deepest at the foot, easing out towards the top
+              (sideWall ? WALL_INK.side : 0) +
+              shared * WALL_INK.shade +
+              (seam || rim ? WALL_INK.line : 0) +
+              (edge > 0.12 ? WALL_INK.line * 0.6 : 0);
+          }
+          // Fade towards the paper at the rim, and beyond the tops of the walls, where the dark
+          // room sinks into black; otherwise the dark ground round the room prints as a heavy band.
+          const beyond = Math.max(TOP.x0 - u, u - TOP.x1, TOP.y0 - v, v - TOP.y1);
+          // Past the wall tops the dark ground would print deeper than the pale walls beside it,
+          // a speckled border round the fade; it gets no more ink than the tops of the walls.
+          if (!kept && beyond > 0) ink = Math.min(ink, LIGHT_WALL_MAX * LIGHT_WALL_SHADE.top);
+          const away = Math.min(1, Math.max(0, 1 - (beyond + LIGHT_EDGE_IN) / LIGHT_EDGE));
+          // The same fade as at night: the rim's dots thin out, and what's left pales towards the paper
+          // as the night's darkens towards black. (It faded steeper, and away beyond the wall tops:
+          // kept ? 1 : Math.pow(on, LIGHT_RIM) * (0.08 + 0.92 * away * away))
+          // (Then exactly the night's, kept ? 1 : 0.45 + 0.55 * on, but on paper that left the dark
+          // ground beyond the walls printing as a dark border.) Now the night's shape, fading all
+          // the way to the paper, and beyond the wall tops too.
+          let fade = kept ? 1 : on * (0.08 + 0.92 * away * away);
+          // The door and its frame run from their own full colour where they meet the water to
+          // exactly the faded walls' colour at the bottom, a smooth light-to-dark ramp between.
+          if (!wet && doorAt(i, j, u, v)) {
+            // Pushed up and down a little by blotchy noise, so the ramp's end is ragged like the rim.
+            const vv = v + (valueNoise(x, y, 7 * (3 / CELL_PX), 4) - 0.5) * DOOR_FADE.ragged;
+            const d0 = Math.min(1, Math.max(0, (vv - DOOR_FADE.from) / (DOOR_FADE.to - DOOR_FADE.from)));
+            const d = d0 * d0 * (3 - 2 * d0);
+            const wallInk = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX); // what a wall here would get
+            ink = ink + (wallInk - ink) * d;
+            fade = 1 + (fade - 1) * d; // and the walls' fade at the bottom
+          }
+          // In one ink the colours would all print alike, so each colour gets its own depth of
+          // green instead: the books, notes, records and bedding stand apart from the wood.
+          if (LIGHT_MONO && !wet) {
+            const b = src[p + 2];
+            const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
+            // Things hung on the walls (the curtains, the posters) get more, since the walls print so pale.
+            const tone = (MONO_TONE[m] ?? 0) + (walled && m !== M.PLASTER && m !== M.WARM ? MONO_ON_WALL : 0);
+            ink = Math.min(1, Math.max(0, ink + tone));
+          }
+          // Glitter on paper: a glint knocks the ink back towards the paper where it's deep, and
+          // inks a dot where it's pale, so it twinkles on any shade. (It only showed at night.)
+          if (sparkle > 0) ink = ink > 0.35 ? ink * (1 - LIGHT_GLINT * sparkle) : Math.min(1, ink + LIGHT_GLINT * sparkle);
+          // On paper the highlight lifts towards the light rather than adding ink, so a hovered
+          // piece brightens instead of going dark and dull.
+          // Only while hovered: the faint glow at rest paled the pieces you can click (the desk, the
+          // bookshelf, the record player, the door) until their details washed out.
+          // (It was: if (spotGlow > 0) ink *= 1 - 0.5 * spotGlow;)
+          if (hoverPiece) ink *= 1 - 0.5 * spotGlow;
+          L = Math.pow(ink, INK.gamma) * fade;
+        } else {
+          L *= 0.45 + 0.55 * on;
+          // The door sits in the dark rim, so it's lifted steadily at rest to read like the desk and
+          // record player; hovering adds only the gentle lift it always had.
+          if (doorLift && !hoverPiece) L += DOOR_REST;
+          // A hovered piece (the door too) settles to the same dim level as every other, keeping a
+          // little of its own shading, so its label reads the same way over each.
+          if (hoverPiece) L = HOVER_LEVEL + (Math.min(L, 1) - HOVER_LEVEL) * 0.25;
+          // And a soft light on the wall round the hovered piece, as if it lit up behind.
+          else if (hotZone && hgt[i] === -0.5 && !hmapFurn(i, j)) {
+            const hw = heightAt(j);
+            if (hw < 99) {
+              const mw = 1 + hw * LENS;
+              const rx = C.x + (u - C.x) / mw;
+              const ry = C.y + (v - C.y) / mw;
+              const dx = Math.max(hotZone.x0 - rx, 0, rx - hotZone.x1);
+              const dy = Math.max(hotZone.y0 - ry, 0, ry - hotZone.y1);
+              L += HOVER_WALL.light * Math.exp(-Math.hypot(dx, dy) / HOVER_WALL.reach) * (1 - 0.4 * Math.min(1, hw / WALL_H));
+            }
+          }
+          L += sparkle;
+        }
+        // A piece of furniture's side below the surface: seen through the water.
+        let submerged = false;
+        if (waterline) L += theme === "light" ? LIGHT_WATERLINE : WATERLINE.light; // on paper, more ink: a deeper line
+        if (WATERLINE.sides && theme === "dark" && !wet && sideH(i) >= 0 && sideH(i) < WATER_H) {
+          submerged = true;
+          L = 0.07 + (L - 0.07) * WATER_SEE.keep;
+          // (A line here too, where the side leaves the water, came out jagged: the sides'
+          // heights step from dot to dot. The straight line on the surface does the job.)
+        }
+        const k0 = Math.max(0, Math.min(last, Math.floor(L * last + n)));
+        let k = k0;
+        // Seen through the water: its greenish blue. On paper the water is see-through: a share of
+        // the dots under it print in the floor's own greens, so the floor reads through the cyan
+        // like a second ink (dithered on a pattern of its own, so it doesn't line up with the shading).
+        const throughWater = theme === "light" && hash(x * 0.71 + 3.1, y * 1.37 + 7.3) < LIGHT_SEE.through;
+        if (waterline && k0 > 0) k = WATER_BASE + k0; // the waterline, in the water's own colour
+        else if ((wet || submerged) && k0 > 0 && !throughWater) { // (dark mode only, before the light mode trial)
+          // Under the water: whatever lies there, in its own colour tinted with the water's.
+          const b = src[p + 2];
+          const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
+          k = WET_BASE + (m <= MAT_RAMPS.length ? m : 0) * LEVELS + k0;
+        } else if (wet && k0 > 0 && !throughWater) k += WATER_BASE;
+        else if (k0 > 0) { // (dark mode only, before the light mode trial)
+          // Out of the water: the shade in the colour of whatever was painted here.
+          const b = src[p + 2];
+          const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
+          if (m > 0 && m <= MAT_RAMPS.length) k = MAT_BASE + (m - 1) * LEVELS + k0;
+        }
+        levels[i] = k;
+        const col = PALETTE[k];
+        out[o] = col[0];
+        out[o + 1] = col[1];
+        out[o + 2] = col[2];
+        out[o + 3] = k === 0 ? 0 : 255;
+      }
+    }
+    bctx.putImageData(image, 0, 0);
+
+    const FW = W * S;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const sp = sprite[levels[y * W + x]];
+        let o = y * S * FW + x * S;
+        for (let r = 0, q = 0; r < S; r++, o += FW) {
+          for (let c = 0; c < S; c++, q++) screen32[o + c] = sp[q];
+        }
+      }
+    }
+    ctx.putImageData(screen, 0, 0);
+  };
+
+  return {
+    resize,
+    /** Draw one frame; returns where the koi show, for the page's koi layer. */
+    draw(state: FrameState) {
+      if (state.theme !== theme) {
+        theme = state.theme;
+        PALETTE = THEMES[theme].palette;
+      }
+      hot = state.hot;
+      koi = state.koi;
+      splashes = state.splashes;
+      drawKoiPicture(fctx, koi, theme, W, PAD, PW, PH);
+      render(state.time);
+      return koiAt;
+    },
+  };
+}
+
 export type Spots = Record<SpotId, { label: string; icon?: ReactNode; onOpen?: () => void }>;
 
 export default function Room({ spots }: { spots: Spots }) {
@@ -1219,48 +2181,101 @@ export default function Room({ spots }: { spots: Spots }) {
   const labelRef = useRef<HTMLDivElement>(null);
   const spotsRef = useRef(spots);
   spotsRef.current = spots;
+  // The canvas in the markup is the koi's layer, and takes the pointer; the room's own canvases
+  // (its dots, and the bloom over everything) are made in the effect, since once handed to the
+  // worker a canvas can't be handed over again (React mounts the effect twice in development).
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const bloomRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const wrap = wrapRef.current;
     const canvas = canvasRef.current;
-    const bloom = bloomRef.current;
-    if (!wrap || !canvas || !bloom) return;
-    const ctx = canvas.getContext("2d");
-    const bctx = bloom.getContext("2d");
-    const paper = document.createElement("canvas");
-    const shade = document.createElement("canvas");
-    const heights = document.createElement("canvas"); // the height of walls and the sides of things
+    if (!wrap || !canvas) return;
+    const koiLayer = canvas;
+    const kctx = koiLayer.getContext("2d");
     const fishCanvas = document.createElement("canvas"); // the koi, as brightness and colour tag
-    const pctx = paper.getContext("2d", { willReadFrequently: true });
-    const sctx = shade.getContext("2d", { willReadFrequently: true });
-    const hctx = heights.getContext("2d", { willReadFrequently: true });
     const fctx = fishCanvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx || !bctx || !pctx || !sctx || !hctx || !fctx) return;
+    if (!kctx || !fctx) return;
+    // The room's dots, under the koi, and the bloom, over them.
+    const roomCanvas = document.createElement("canvas");
+    roomCanvas.setAttribute("aria-hidden", "true");
+    roomCanvas.className = "pointer-events-none absolute inset-0 h-full w-full";
+    const bloom = document.createElement("canvas");
+    bloom.setAttribute("aria-hidden", "true");
+    bloom.className = "room-bloom pointer-events-none absolute inset-0 h-full w-full";
+    wrap.insertBefore(roomCanvas, canvas);
+    canvas.after(bloom);
 
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const sprites: Record<string, Uint32Array[]> = {};
     let theme = pageTheme();
-    let PALETTE = THEMES[theme].palette;
 
+    // The page's own copy of the layout: for the pointer (where it is in the room) and the koi layer.
     let W = 0;
     let H = 0;
     let S = 3;
-    let screen: ImageData | null = null;
-    let screen32 = new Uint32Array(0);
-    let image: ImageData | null = null;
-    let levels = new Uint16Array(0); // 16-bit: with the colour ramps there are more than 256 shades
-    let hgt = new Float32Array(0); // each dot's surface height: -1 nothing, -0.5 a vertical side
-    let alb = new Float32Array(0); // and its painted lightness, for finding edges
-    let rim = new Float32Array(0);
-    let rimCut = new Float32Array(0); // each dot's threshold for surviving at the rim
-    let PW = 0; // size of the offscreen room picture, in pixels
+    let PW = 0;
     let PH = 0;
-    let PAD = 0; // pixels of outside ground round the room in that picture
-    let warp = new Int32Array(0); // for each dot, the offscreen pixel it shows, or -1
-    let warpU = new Float32Array(0); // and where that is in the room, in room units
+    let PAD = 0;
+    let warpU = new Float32Array(0);
     let warpV = new Float32Array(0);
+    let rim = new Float32Array(0);
+    // The koi have a layer of their own over the room, redrawn far more often than the room, so
+    // they swim smoothly even when the room itself is drawn only a few times a second. The renderer
+    // sends back, for each dot, where a koi there would be seen (the fish picture's pixel, or -1
+    // where none can show: above the water, under furniture); the layer paints just those dots.
+    let koiAt = new Int32Array(0);
+    let koiImage: ImageData | null = null;
+    let koi32 = new Uint32Array(0);
+    let koiDirty: [number, number, number, number] | null = null; // the dots painted last time
+    let fishSun: (u: number, v: number, h: number) => number = () => 0; // the room's sun, as last drawn
+
+    // The renderer: in a worker where the browser can hand a canvas over, or else right here.
+    type Renderer = { resize: (W: number, H: number, S: number) => void; draw: (state: FrameState) => void; dispose: () => void };
+    let busy = false; // a frame is being drawn
+    let queued: number | null = null; // a frame asked for meanwhile
+    let cost = 0; // a running average of how long a frame takes, in ms
+    let lastPaintTime = 0;
+    const drawn = (at: Int32Array, time: number, took: number) => {
+      busy = false;
+      cost = cost === 0 ? took : cost * 0.8 + took * 0.2;
+      if (at.length === W * H) {
+        koiAt = at as Int32Array<ArrayBuffer>;
+        fishSun = sunFor(time / 1000);
+        paintKoi(Math.max(time, lastPaintTime));
+      }
+      if (queued !== null) {
+        const q = queued;
+        queued = null;
+        requestDraw(q);
+      }
+    };
+    let renderer: Renderer;
+    const offscreen = typeof roomCanvas.transferControlToOffscreen === "function" && typeof Worker !== "undefined";
+    if (offscreen) {
+      const worker = new Worker(new URL("./room.worker.ts", import.meta.url));
+      const canvasOff = roomCanvas.transferControlToOffscreen();
+      const bloomOff = bloom.transferControlToOffscreen();
+      worker.postMessage({ type: "init", canvas: canvasOff, bloom: bloomOff }, [canvasOff, bloomOff]);
+      worker.onmessage = (e: MessageEvent<{ type: "drawn"; koiAt: Int32Array; time: number; took: number }>) => {
+        if (e.data.type === "drawn") drawn(e.data.koiAt, e.data.time, e.data.took);
+      };
+      renderer = {
+        resize: (w, h, sc) => worker.postMessage({ type: "resize", W: w, H: h, S: sc }),
+        draw: (state) => worker.postMessage({ type: "draw", state }),
+        dispose: () => worker.terminate(),
+      };
+    } else {
+      const local = createRoomRenderer(roomCanvas, bloom, () => document.createElement("canvas"));
+      renderer = {
+        resize: local.resize,
+        draw: (state) => {
+          const t0 = performance.now();
+          const at = local.draw(state);
+          drawn(at.slice(), state.time, performance.now() - t0);
+        },
+        dispose: () => {},
+      };
+    }
 
     const resize = () => {
       const rect = wrap.getBoundingClientRect();
@@ -1272,61 +2287,17 @@ export default function Room({ spots }: { spots: Spots }) {
       W = nextW;
       H = nextH;
       S = nextS;
-      PAD = Math.round(W * MARGIN * DETAIL);
-      PW = Math.round(W * DETAIL) + 2 * PAD;
-      PH = Math.round(H * DETAIL) + 2 * PAD;
-      for (const c of [paper, shade, heights, fishCanvas]) {
-        c.width = PW;
-        c.height = PH;
-      }
-      bloom.width = W;
-      bloom.height = H;
-      // Where each dot looks through the lens.
-      warp = new Int32Array(W * H);
-      warpU = new Float32Array(W * H);
-      warpV = new Float32Array(W * H);
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const dx = x + 0.5 - W / 2;
-          const dy = y + 0.5 - H / 2;
-          const r2 = (dx * dx + dy * dy) / (Math.max(W, H) / 2) ** 2;
-          const f = LENS_MID + LENS_EDGE * r2;
-          const sx = W / 2 + dx * f;
-          const sy = H / 2 + dy * f;
-          const i = y * W + x;
-          const px = Math.floor(sx * DETAIL) + PAD;
-          const py = Math.floor(sy * DETAIL) + PAD;
-          warp[i] = px >= 0 && py >= 0 && px < PW && py < PH ? py * PW + px : -1;
-          warpU[i] = (sx / W) * VW;
-          warpV[i] = (sy / W) * VW;
-        }
-      }
-      canvas.width = W * S;
-      canvas.height = H * S;
-      screen = ctx.createImageData(W * S, H * S);
-      screen32 = new Uint32Array(screen.data.buffer);
-      image = bctx.createImageData(W, H);
-      levels = new Uint16Array(W * H);
-      hgt = new Float32Array(W * H);
-      alb = new Float32Array(W * H);
+      ({ PAD, PW, PH, warpU, warpV, rim } = roomLayout(W, H));
+      fishCanvas.width = PW;
+      fishCanvas.height = PH;
+      koiLayer.width = W * S;
+      koiLayer.height = H * S;
+      koiImage = kctx.createImageData(W * S, H * S);
+      koi32 = new Uint32Array(koiImage.data.buffer);
+      koiDirty = null;
+      koiAt = new Int32Array(W * H).fill(-1);
       sprites[theme + S] ??= buildSprites(S, theme);
-      // How "on" the screen is at each cell: full inside, dissolving over a band inside the outline.
-      rim = new Float32Array(W * H);
-      rimCut = new Float32Array(W * H);
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          // The dissolve is pushed in and out by blotchy noise at two sizes, so the rim breaks up
-          // into uneven clumps and stray pixels rather than an even gradient.
-          const base = -edgeDistance(x + 0.5, y + 0.5, W, H) / (FADE * Math.min(W, H));
-          const q = 3 / CELL_PX; // noise sizes were set for 3px dots; keep the blotches the same size on screen
-          const wobble = (valueNoise(x, y, 14 * q, 1) - 0.5) * 1.1 + (valueNoise(x, y, 5 * q, 2) - 0.5) * 0.55 + (valueNoise(x, y, 2 * q, 3) - 0.5) * 0.25;
-          const e = Math.max(0, Math.min(1, base + RIM_WOBBLE * wobble * Math.min(1, Math.max(0, 1.3 - base))));
-          rim[y * W + x] = e * e * (3 - 2 * e);
-          // Whether a dot survives is decided against its own random threshold, blended with the
-          // ordered pattern, so the edge is scattered rather than a regular screen.
-          rimCut[y * W + x] = 0.35 * BAYER[(y & 3) * 4 + (x & 3)] + 0.65 * hash(x * 1.7, y * 2.3);
-        }
-      }
+      renderer.resize(W, H, S);
     };
 
     // ===== The koi: a showa and a golden ogon, swimming the open water between the furniture =====
@@ -1348,11 +2319,7 @@ export default function Room({ spots }: { spots: Spots }) {
     const splashes: { x: number; y: number; t0: number; amp: number }[] = [];
     let nowT = 0;
     let hot: SpotId | null = null; // the part of the room the pointer is over
-    const glow: Record<SpotId, number> = { work: 0, music: 0, visitors: 0, theme: 0, about: 0 }; // eased towards it, so things brighten and dim smoothly
-    const cpx = new Float32Array(CGW * CGH);
-    const cpy = new Float32Array(CGW * CGH);
-    const crand = mulberry32(3);
-    const cph = new Float32Array(CGW * CGH * 4).map(() => crand() * Math.PI * 2);
+    // (The glow of the parts you can open, and the caustics' drifting cells, live in the renderer.)
     const splash = (x: number, y: number, amp: number) => {
       const [u, v] = project(x, y, WATER_H);
       splashes.push({ x: u, y: v, t0: nowT, amp });
@@ -1621,754 +2588,129 @@ export default function Room({ spots }: { spots: Spots }) {
     };
     let lastSwim = -1;
 
-    const DESK_LAMP = project(37, 38, 0.34);
-    // The tops of the walls, in the picture: light mode fades out beyond them.
-    const [tx0, ty0] = project(FLOOR.x0, FLOOR.y0, WALL_H);
-    const [tx1, ty1] = project(FLOOR.x1, FLOOR.y1, WALL_H);
-    const TOP = { x0: tx0, y0: ty0, x1: tx1, y1: ty1 };
-    const BED_LAMP = project(29, 76, 0.3);
 
-    const render = (time: number) => {
-      if (!screen || !image) return;
+
+    /** Move the koi on by however long it's been, in small steps, and draw them into their picture. */
+    const stepKoi = (time: number) => {
       const t = time / 1000;
-      nowT = t;
-      let anyGlow = false;
-      const hotZone = hot && hot !== "theme" ? SPOTS.find((sp) => sp.id === hot)?.zone ?? null : null;
-      for (const sp of SPOTS) {
-        // Full when hovered; the parts you can click keep a faint glow at rest, so they hint
-        // that they open something without shouting about it.
-        const rest = Math.min(0.8, IDLE_GLOW * (sp.id === "music" ? 1.4 : 1)); // every part you can hover; the record player sits in shadow, so a little more
-        glow[sp.id] += ((hot === sp.id ? 1 : rest) - glow[sp.id]) * 0.4;
-        if (glow[sp.id] < 0.01) glow[sp.id] = 0;
-        else anyGlow = true;
-      }
-      // Drift the honeycomb's cell centres.
-      for (let cy = 0; cy < CGH; cy++) {
-        for (let cx = 0; cx < CGW; cx++) {
-          const k = cy * CGW + cx;
-          cpx[k] = (cx - 1 + 0.5 + 0.34 * Math.sin(t * 0.3 + cph[k * 4]) + 0.07 * Math.sin(t * 0.8 + cph[k * 4 + 1])) * CAUSTIC_CELL;
-          cpy[k] = (cy - 1 + 0.5 + 0.34 * Math.cos(t * 0.26 + cph[k * 4 + 2]) + 0.07 * Math.cos(t * 0.7 + cph[k * 4 + 3])) * CAUSTIC_CELL;
-        }
-      }
-      const glintTick = Math.floor(t * 6); // glints re-roll six times a second
-      while (splashes.length && t - splashes[0].t0 > 3.5) splashes.shift();
-      const sP = (W * DETAIL) / VW; // offscreen pixels per room unit
-      drawRoom(pctx, sctx, hctx, sP, PAD, t);
-      // Move the koi on by however long it's been, in small steps, then draw them at their depth.
       const dtAll = lastSwim < 0 ? 0 : Math.min(0.25, t - lastSwim);
       lastSwim = t;
-      for (let k = 0; k < 4; k++) swimKoi(dtAll / 4);
-      fctx.setTransform(1, 0, 0, 1, 0, 0);
-      fctx.clearRect(0, 0, PW, PH);
+      const steps = Math.max(1, Math.ceil(dtAll / 0.02));
+      for (let k = 0; k < steps; k++) swimKoi(dtAll / steps);
+      drawKoiPicture(fctx, koi, theme, W, PAD, PW, PH);
+    };
+
+    /** Paint the koi's dots onto their layer, as the room used to paint them into its own. */
+    const paintKoi = (time: number) => {
+      if (!koiImage) return;
+      lastPaintTime = time;
+      const t = time / 1000;
       const fm = 1 + FISH_H * LENS;
-      fctx.setTransform(sP * fm, 0, 0, sP * fm, PAD + sP * C.x * (1 - fm), PAD + sP * C.y * (1 - fm));
-      for (const f of koi) drawFish(fctx, f);
-      const src = pctx.getImageData(0, 0, PW, PH).data;
-      const shadow = sctx.getImageData(0, 0, PW, PH).data;
-      const hmap = hctx.getImageData(0, 0, PW, PH).data;
-      const fishPx = fctx.getImageData(0, 0, PW, PH).data;
-      /** The height of the surface an offscreen pixel shows (99 where it can't be told: above water). */
-      const known = (q: number) => {
-        if (q < 0 || q >= PW * PH) return 99;
-        const g = src[q * 4 + 1];
-        if (g > 0) return (g - 1) / 200;
-        return hmap[q * 4 + 3] > 0 ? (hmap[q * 4] / 255) * 2 : 99;
-      };
-      const heightAt = (q: number) => {
-        const h = known(q);
-        if (h !== 99) return h;
-        // Thin ink lines (board seams, the rug's weave) carry no height of their own: they lie
-        // on whatever surface is beside them.
-        let best = 99;
-        for (const d of [2, -2, 2 * PW, -2 * PW, 4, -4, 4 * PW, -4 * PW]) best = Math.min(best, known(q + d));
-        return best;
-      };
-      /** Sun through the blinds onto a point at (u, v) in the picture, at height h: 0 to 1. */
-      const sunAt = (u: number, v: number, h: number) => {
-        const m = 1 + h * LENS;
-        const fx = C.x + (u - C.x) / m;
-        const fy = C.y + (v - C.y) / m;
-        const d = fy - FLOOR.y0;
-        const hw = h / WALL_H + d / SUN.dy;
-        if (d <= 0 || hw <= WIN.h0 || hw >= WIN.h1) return 0;
-        const xw = sunBack(fx, hw - h / WALL_H);
-        if (xw <= wx0 || xw >= wx1 || Math.abs(xw - (WIN.x0 + WIN.x1) / 2) <= 0.7) return 0;
-        const side = Math.min(1, (xw - wx0) / 1.2, (wx1 - xw) / 1.2);
-        const slat = ((hw - WIN.h0) / SLAT) % 1;
-        return side * (slat < 0.36 ? 0.08 : 1);
-      };
-      // Each koi's head, for the rings it pushes out across the surface.
-      const heads = koi.map((f) => {
-        const [hx, hy] = project(f.spine[0].x, f.spine[0].y, WATER_H);
-        return { x: hx, y: hy, s: Math.min(1, f.speed / f.cruise) };
-      });
-      const out = image.data;
-      const last = LEVELS - 1;
-      const cur = curtains(t);
-      const wx0 = WIN.x0 + cur.left;
-      const wx1 = WIN.x1 - cur.right;
-      const sprite = (sprites[theme + S] ??= buildSprites(S, theme));
-
-      // First pass: what surface each dot lands on, so edges and drop shadows can be found.
-      for (let i = 0; i < W * H; i++) {
-        const j = warp[i];
-        const p = j * 4;
-        if (j < 0 || src[p + 3] < 13) {
-          hgt[i] = -1;
-          alb[i] = 0;
-          continue;
+      // Where the fish are, in the picture's units, with room for the fins.
+      let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+      for (const f of koi) {
+        const m = f.length * 0.45;
+        for (const q of f.spine) {
+          const su = C.x + (q.x - C.x) * fm;
+          const sv = C.y + (q.y - C.y) * fm;
+          if (su - m < u0) u0 = su - m;
+          if (su + m > u1) u1 = su + m;
+          if (sv - m < v0) v0 = sv - m;
+          if (sv + m > v1) v1 = sv + m;
         }
-        alb[i] = src[p] / 255;
-        const g = src[p + 1];
-        if (src[p + 2] > 128) hgt[i] = 0.5;
-        else if (g > 0) hgt[i] = (g - 1) / 200;
-        else if (hmap[p + 3] === 0 && heightAt(j) !== 99) hgt[i] = heightAt(j); // an ink line, lying flat
-        else hgt[i] = -0.5;
       }
-      // How far each wet dot is from the nearest dry one (walls, furniture above the water), in
-      // dots, capped: two sweeps of a chamfer distance. It draws the lapping shoreline.
-      /**
-       * Whether a point in the picture lies under the water's surface: the floor's rectangle seen at
-       * the water's height, so the water ends in straight edges along every wall (anything lower
-       * than the surface but outside it, like the foot of a wall, stays dry).
-       */
-      const mW = 1 + WATER_H * LENS;
-      const inWater = (u: number, v: number) => {
-        const wx = C.x + (u - C.x) / mW;
-        const wy = C.y + (v - C.y) / mW;
-        // How far inside the edge, in room units; across a narrow band either side of it the
-        // water breaks up dot by dot, so its edge reads as pixelated rather than ruled.
-        const d = Math.min(wx - FLOOR.x0, FLOOR.x1 - wx, wy - FLOOR.y0, FLOOR.y1 - wy);
-        if (d >= WATER_EDGE) return true;
-        if (d <= -WATER_EDGE) return false;
-        return hash(Math.round(u * 1.7), Math.round(v * 1.7)) < 0.5 + (0.5 * d) / WATER_EDGE;
-      };
-      /**
-       * Under water: below the surface, or the foot of a wall between the floor's edge and the
-       * surface's edge (furniture, marked in the height map, never counts as wall).
-       */
-      const wetAt = (u: number, v: number, h: number, j: number) => {
-        if (!inWater(u, v)) return false;
-        // Anywhere a standing piece of furniture covers is dry, whatever else was drawn over it.
-        if (hmap[j * 4 + 1] >= 128 && hmap[j * 4 + 3] > 0) return false;
-        const upright = src[j * 4 + 1] === 0;
-        const insideFloor = u > FLOOR.x0 && u < FLOOR.x1 && v > FLOOR.y0 && v < FLOOR.y1;
-        // Flat things lower than the surface: the floor and whatever lies on it (and the ink lines
-        // drawn on them, which carry no height of their own and take their surroundings').
-        if (!upright) return h < WATER_H;
-        if (hmap[j * 4 + 3] === 0) return true; // an ink line: it lies on whatever is around it
-        // Upright: never the sides of furniture that rises out of the water (marked as it's drawn),
-        // nor a glowing screen; otherwise below the surface, or the foot of a bare wall.
-        if (hmap[j * 4 + 1] >= 128 || src[j * 4 + 2] > 128) return false;
-        return h < WATER_H || (!insideFloor && h < 99);
-      };
-      const SHORE = Math.round(6 * (3 / CELL_PX)); // about 18 CSS px
-      const SHORE_FAR = SHORE * 4; // how far the water's shading from its edges reaches
-      const shore = new Float32Array(W * H);
-      for (let i = 0; i < W * H; i++) {
-        const j = warp[i];
-        // Ink lines carry no height (99); they lie on whatever is around them, so count them wet.
-        const hj = j < 0 || src[j * 4 + 3] < 13 ? 0 : heightAt(j);
-        shore[i] = (hj === 99 ? inWater(warpU[i], warpV[i]) : j >= 0 && wetAt(warpU[i], warpV[i], hj, j)) ? SHORE_FAR : 0;
-      }
+      // The dots that look there, and the part of the fish picture they read.
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      let jx0 = PW, jy0 = PH, jx1 = -1, jy1 = -1;
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const i = y * W + x;
-          let d = shore[i];
-          if (d === 0) continue;
-          if (x > 0) d = Math.min(d, shore[i - 1] + 1);
-          if (y > 0) d = Math.min(d, shore[i - W] + 1);
-          if (x > 0 && y > 0) d = Math.min(d, shore[i - W - 1] + 1.41);
-          if (x + 1 < W && y > 0) d = Math.min(d, shore[i - W + 1] + 1.41);
-          shore[i] = d;
-        }
-      }
-      for (let y = H - 1; y >= 0; y--) {
-        for (let x = W - 1; x >= 0; x--) {
-          const i = y * W + x;
-          let d = shore[i];
-          if (d === 0) continue;
-          if (x + 1 < W) d = Math.min(d, shore[i + 1] + 1);
-          if (y + 1 < H) d = Math.min(d, shore[i + W] + 1);
-          if (x + 1 < W && y + 1 < H) d = Math.min(d, shore[i + W + 1] + 1.41);
-          if (x > 0 && y + 1 < H) d = Math.min(d, shore[i + W - 1] + 1.41);
-          shore[i] = d;
-        }
-      }
-      const hAt = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : hgt[y * W + x]);
-      /**
-       * Light mode keeps furniture and the doorway whole: they never fade or dissolve at the rim.
-       * The doorway is the opening the door stands in and the hall seen through it.
-       */
-      /** Whether a dot shows a piece of furniture: a raised top, or a side marked as it was drawn. */
-      const hmapFurn = (i: number, j: number) =>
-        hgt[i] > 0.03 ? hgt[i] < 0.5 || hgt[i] > 0.5 : hgt[i] === -0.5 && hmap[j * 4 + 1] >= 128 && hmap[j * 4 + 3] > 0;
-      /** The height of a furniture side at this dot (from the height map), or -1 if it isn't one. */
-      const sideH = (ii: number) => {
-        const jj = warp[ii];
-        if (jj < 0 || hgt[ii] !== -0.5 || hmap[jj * 4 + 1] < 128 || hmap[jj * 4 + 3] === 0) return -1;
-        return (hmap[jj * 4] / 255) * 2;
-      };
-      /** Whether a dot shows the door, its frame or the hall behind it. */
-      const doorAt = (i: number, j: number, u: number, v: number) => {
-        const hd = hgt[i] > 0.03 ? hgt[i] : heightAt(j);
-        if (!(hd >= 0 && hd < 99)) return false;
-        const md = 1 + hd * LENS;
-        const rx = C.x + (u - C.x) / md;
-        const ry = C.y + (v - C.y) / md;
-        // (Generous, since the tall frame's height is only known roughly.)
-        return rx > DOOR.x0 - FRAME.width - 1.5 && rx < DOOR.x1 + FRAME.width + 1.5 && ry > FLOOR.y1 - FRAME.depth - 1.5 && ry < FLOOR.y1 + 4;
-      };
-      const keptAt = (i: number, j: number, u: number, v: number, wet: boolean) => {
-        const hd = hgt[i] > 0.03 ? hgt[i] : hgt[i] === -0.5 || wet ? heightAt(j) : -1;
-        if (!(hd >= 0 && hd < 99)) return false;
-        const md = 1 + hd * LENS;
-        const rx = C.x + (u - C.x) / md;
-        const ry = C.y + (v - C.y) / md;
-        // Upright surfaces: furniture marked itself in the height map as it was drawn. Flat ones:
-        // a top standing inside the floor.
-        const furniture = !wet && (hgt[i] === -0.5 ? hmap[j * 4 + 1] > 128 : hd > 0.03 && rx > FLOOR.x0 + 0.4 && rx < FLOOR.x1 - 0.4 && ry > FLOOR.y0 + 0.4 && ry < FLOOR.y1 - 0.4);
-        // The door and its doorway are handled on their own (see doorAt).
-        return furniture && !doorAt(i, j, u, v);
-      };
-
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const i = y * W + x;
-          const o = i * 4; // this dot, in the bloom image
-          const j0 = warp[i];
-          let j = j0;
-          let p = j * 4; // the offscreen pixel it shows
-          const on = rim[i];
-          const n = BAYER[(y & 3) * 4 + (x & 3)];
-          const a = j < 0 ? 0 : src[p + 3] / 255;
-          if (a < 0.05 || (on <= rimCut[i] && !(theme === "light" && (keptAt(i, j, warpU[i], warpV[i], wetAt(warpU[i], warpV[i], heightAt(j), j)) || doorAt(i, j, warpU[i], warpV[i]))))) {
-            levels[i] = 0;
-            out[o + 3] = 0;
-            continue;
-          }
+          const fj = koiAt[i];
+          if (fj < 0) continue;
           const u = warpU[i];
           const v = warpV[i];
-
-          // ===== Under the water? =====
-          let hs = heightAt(j);
-          let koiShadow = 0; // how much a koi shades this bit of floor, 0 to 1
-          let waterline = false; // a dot on the line where the water meets furniture or a wall
-          const wet = j >= 0 && wetAt(u, v, hs, j);
-          // The foot of a wall under the water's edge: as deep as the floor beside it, so it shades
-          // like the rest of the water (its own height would read as above the surface).
-          if (wet && hs >= WATER_H) hs = 0;
-          let gx = 0;
-          let gy = 0;
-          if (wet) {
-            // The surface: a few slow swells crossing the room, plus rings off each koi's nose.
-            const a1 = u * 0.9 + v * 0.35 + t * 1.3;
-            const a2 = -u * 0.4 + v * 0.8 - t * 1.1 + 1.7;
-            const a3 = u * 0.25 - v * 1.3 + t * 0.9 + 4.1;
-            gx = 0.9 * Math.cos(a1) - 0.4 * Math.cos(a2) + 0.25 * Math.cos(a3);
-            gy = 0.35 * Math.cos(a1) + 0.8 * Math.cos(a2) - 1.3 * Math.cos(a3);
-            for (const hd of heads) {
-              const dx = u - hd.x;
-              const dy = v - hd.y;
-              const d = Math.hypot(dx, dy) || 0.01;
-              if (d < 14) {
-                const w = Math.cos(d * 1.4 - t * 6) * Math.exp(-d / 4.5) * hd.s * 2.2;
-                gx += (dx / d) * w;
-                gy += (dy / d) * w;
-              }
-            }
-            // Rings from taps and gulps, spreading out and dying away.
-            for (const sp of splashes) {
-              const age = t - sp.t0;
-              const dx = u - sp.x;
-              const dy = v - sp.y;
-              const d = Math.hypot(dx, dy) || 0.01;
-              const front = age * 9;
-              if (d < front + 3) {
-                const w = Math.cos((d - front) * 1.3) * Math.exp(-((d - front) ** 2) / 10) * Math.exp(-age * 1.1) * sp.amp * 2.6;
-                gx += (dx / d) * w;
-                gy += (dy / d) * w;
-              }
-            }
-            // Refraction: what lies below seems to shift with the slope of the surface above it,
-            // more the deeper it is.
-            const ref = 0.12 + 0.22 * Math.min(1, (WATER_H - Math.max(0, hs)) / WATER_H); // gentle, so edges below don't break up
-            const ox = Math.round(gx * ref * sP);
-            const oy = Math.round(gy * ref * sP);
-            const jx = (j % PW) + ox;
-            const jy = Math.floor(j / PW) + oy;
-            if (jx >= 0 && jy >= 0 && jx < PW && jy < PH) {
-              const j2 = jy * PW + jx;
-              const h2 = heightAt(j2);
-              if (h2 < WATER_H && src[j2 * 4 + 3] > 12) {
-                j = j2;
-                p = j * 4;
-                hs = h2;
-              }
-            }
-          }
-
-          // ===== A koi, if one is swimming between here and the surface =====
-          if (wet && hs < FISH_H) {
-            // Barely bent by the water, so the fish keep their shape.
-            const fq = (j0 + Math.round(gx * 0.12 * sP) + Math.round(gy * 0.12 * sP) * PW) * 4;
-            const fa = fq >= 0 && fq < fishPx.length ? fishPx[fq + 3] / 255 : 0;
-            if (fa > 0.4) {
-              const lum = fishPx[fq] / 255;
-              const kind = koiKindOf(fishPx[fq + 2]);
-              // The blinds' stripes, softened by the water above, so they wash over the fish
-              // instead of lining it.
-              const sunF = (sunAt(u, v - 1.4, FISH_H) + sunAt(u, v, FISH_H) + sunAt(u, v + 1.4, FISH_H) + sunAt(u, v - 0.7, FISH_H) + sunAt(u, v + 0.7, FISH_H)) / 5;
-              const ripple = Math.max(0, Math.sin(u * 1.7 + t * 1.2 + Math.sin(v * 1.3 - t)) * Math.sin(v * 1.5 - t * 0.9 + Math.sin(u * 1.1 + t * 0.7)));
-              let fl = lum * (0.66 + 0.3 * sunF + 0.12 * ripple) * (0.5 + 0.5 * on);
-              fl = Math.max(0, Math.min(1, fl));
-              const step = Math.max(0, Math.min(KOI_STEPS - 1, Math.floor(fl * (KOI_STEPS - 1) + n)));
-              const lvl = LEVELS + KOI_STEPS * kind + step;
-              levels[i] = lvl;
-              const col = PALETTE[lvl];
-              out[o] = col[0];
-              out[o + 1] = col[1];
-              out[o + 2] = col[2];
-              out[o + 3] = 255;
-              continue;
-            }
-          }
-
-          let albedo = (src[p] / 255) * a;
-          if (wet) {
-            // Seen through the water, the floor goes soft: average the paper around this point,
-            // wider the deeper it lies, taking only what is underwater too so furniture above
-            // the surface doesn't bleed into it.
-            const reach = sP * BLUR * (theme === "light" ? LIGHT_SEE.blur : WATER_SEE.blur) * (0.6 + 0.6 * Math.min(1, (WATER_H - Math.max(0, hs)) / WATER_H));
-            const jx = j % PW;
-            const jy = (j - jx) / PW;
-            let sum = albedo;
-            let wsum = 1;
-            // Two rings of taps, each turned a little from the other so they fill in between.
-            for (let ring = 1; ring <= 2; ring++) {
-              const rr = (reach * ring) / 2;
-              const w = ring === 1 ? 1 : 0.7;
-              for (let k = 0; k < 8; k++) {
-                const ang = (k + (ring === 2 ? 0.5 : 0)) * (Math.PI / 4);
-                const qx = Math.round(jx + Math.cos(ang) * rr);
-                const qy = Math.round(jy + Math.sin(ang) * rr);
-                if (qx < 0 || qy < 0 || qx >= PW || qy >= PH) continue;
-                const q = qy * PW + qx;
-                if (src[q * 4 + 3] < 13 || heightAt(q) >= WATER_H) continue;
-                sum += (src[q * 4] / 255) * (src[q * 4 + 3] / 255) * w;
-                wsum += w;
-              }
-            }
-            albedo = sum / wsum;
-          }
-          let L: number;
-          let sunHere = 0;
-          if (src[p + 2] > 128) {
-            L = albedo; // gives off its own light
-          } else {
-            // Sun: trace this point back up towards the window.
-            let sun = 0;
-            let occlusion = 1; // how much of the room's soft ambient light reaches here
-            const g = src[p + 1];
-            if (g > 0) {
-              const h = (g - 1) / 200;
-              const m = 1 + h * LENS;
-              const fx = C.x + (u - C.x) / m;
-              const fy = C.y + (v - C.y) / m;
-              if (h < 0.03) {
-                // The floor darkens into the corners and along the foot of each wall, and under
-                // and around furniture.
-                const wall = Math.min(fx - FLOOR.x0, FLOOR.x1 - fx, fy - FLOOR.y0, FLOOR.y1 - fy);
-                const ao = Math.max(0, Math.min(1, wall / 10));
-                occlusion = (0.5 + 0.5 * ao * ao * (3 - 2 * ao)) * (shadow[p + 3] > 120 ? 0.72 : 1);
-              }
-              const d = fy - FLOOR.y0;
-              const hw = h / WALL_H + d / SUN.dy; // where on the window the ray comes from, as a share of the wall
-              if (d > 0 && hw > WIN.h0 && hw < WIN.h1) {
-                const xw = sunBack(fx, hw - h / WALL_H);
-                if (xw > wx0 && xw < wx1 && Math.abs(xw - (WIN.x0 + WIN.x1) / 2) > 0.7) {
-                  // Soft at the sides, broken into stripes by the slats.
-                  const side = Math.min(1, (xw - wx0) / 1.2, (wx1 - xw) / 1.2);
-                  const slat = ((hw - WIN.h0) / SLAT) % 1;
-                  sun = side * (slat < 0.36 ? 0.08 : 1);
-                  if (h < 0.03 && shadow[p + 3] > 120) sun = 0;
-                }
-              }
-              if (wet) {
-                // Underwater the blinds' stripes and the shadows go soft too: gather the sun from a
-                // little patch around this point instead of one exact ray.
-                const R = 1.6;
-                const pxR = Math.round(R * sP);
-                const jx = j % PW;
-                const jy = (j - jx) / PW;
-                let acc = 0;
-                for (let a2 = -1; a2 <= 1; a2++) {
-                  for (let b2 = -1; b2 <= 1; b2++) {
-                    let s2 = sunAt(u + a2 * R, v + b2 * R, h);
-                    const qx = jx + a2 * pxR;
-                    const qy = jy + b2 * pxR;
-                    if (h < 0.03 && qx >= 0 && qy >= 0 && qx < PW && qy < PH && shadow[(qy * PW + qx) * 4 + 3] > 120) s2 = 0;
-                    acc += s2;
-                  }
-                }
-                sun = acc / 9;
-              }
-            }
-            // Sunlight bounced off the floor warms the whole room a little, most near the patch.
-            const bounce = Math.exp(-((u - 60) ** 2 + (v - 72) ** 2) / 1500);
-            // The two lamps: the desk lamp over the papers and the bedside one.
-            const desk = ((u - DESK_LAMP[0]) ** 2 + (v - DESK_LAMP[1]) ** 2) / 70;
-            const bed = ((u - BED_LAMP[0]) ** 2 + (v - BED_LAMP[1]) ** 2) / 55;
-            const lamps = 0.55 * Math.exp(-desk) + 0.4 * Math.exp(-bed);
-            sunHere = sun;
-            L = albedo * ((0.45 + 0.42 * bounce) * occlusion + 1.1 * lamps + 1.3 * SUN_BRIGHT * sun);
-
-            // Depth: tops of furniture catch more of the room's light than the floor, their edges
-            // facing the window shine, their sides fall into shade, and they drop a shadow south.
-            const hh = hgt[i];
-            if (hh > 0.03) {
-              L *= 1.18;
-              const north = hAt(x, y - 1);
-              if (north < hh - 0.02) L += 0.1 * albedo + 0.03;
-            } else if (hh === -0.5) {
-              // A wall (or a furniture side). Walls brighten from their dark foot up to their top,
-              // so their height reads; how far a point sits outside the floor says how high it is.
-              const ox = Math.max(FLOOR.x0 - u, u - FLOOR.x1) / ((C.x - FLOOR.x0) * LENS * WALL_H);
-              const oy = Math.max(FLOOR.y0 - v, v - FLOOR.y1) / ((C.y - FLOOR.y0) * LENS * WALL_H);
-              const up = Math.max(0, Math.min(1, Math.max(ox, oy)));
-              // Near the top they sink back into shadow, so the rim fades gently and the eye stays
-              // on the floor and furniture.
-              const top = Math.max(0, Math.min(1, (up - 0.55) / 0.45));
-              L *= ox > 0 || oy > 0 ? WALL_BRIGHT * (0.55 + 0.6 * up) * (1 - 0.35 * top * top * (3 - 2 * top)) : 0.72;
-            } else {
-              let cast = 0;
-              for (let k = 1; k <= 3; k++) {
-                if (hAt(x, y - k) > hh + 0.06 || hAt(x - k, y - k) > hh + 0.06) cast = Math.max(cast, 1 - (k - 1) * 0.28);
-              }
-              L *= 1 - 0.45 * cast;
-            }
-          }
-          // Ink outlines wherever the painted surface changes, so pieces read against each other.
-          const ar = x + 1 < W ? alb[i + 1] : alb[i];
-          const ad = y + 1 < H ? alb[i + W] : alb[i];
-          const al = x > 0 ? alb[i - 1] : alb[i];
-          const au = y > 0 ? alb[i - W] : alb[i];
-          const edge = Math.max(Math.abs(alb[i] - ar), Math.abs(alb[i] - ad), Math.abs(alb[i] - al), Math.abs(alb[i] - au));
-          if (edge > 0.12 && alb[i] < Math.max(ar, ad, al, au) && (!wet || theme === "light" || WATER_SEE.edges < 1)) L *= wet ? (theme === "light" ? LIGHT_SEE.edges : WATER_SEE.edges) : theme === "light" ? LIGHT_OUTLINE : 0.62; // on paper the floor's edges show faintly through the water
-
-          if (wet) {
-            const depth = WATER_H - Math.max(0, hs);
-            // Water swallows light the deeper it goes, and flattens what lies below, so the floor
-            // reads as seen through something rather than as the floor itself.
-            L = L * (0.5 + 0.5 * Math.exp(-depth * 8));
-            L = 0.07 + (L - 0.07) * (theme === "light" ? LIGHT_SEE.keep : WATER_SEE.keep);
-            // Caustics: the rippling surface gathers the light into a moving net on the floor,
-            // brightest where the sun comes through.
-            // Two sets of wavy ridges, each bent by the other, cross into a net of thin bright lines.
-            // The pond's honeycomb: bright along the walls between drifting cells, bent into curves.
-            const wx = u + Math.sin(v * CAUSTIC_WARP_F + t * 0.4) * CAUSTIC_WARP;
-            const wy = v + Math.sin(u * CAUSTIC_WARP_F - t * 0.35) * CAUSTIC_WARP;
-            const cgx = Math.floor(wx / CAUSTIC_CELL) + 1;
-            const cgy = Math.floor(wy / CAUSTIC_CELL) + 1;
-            let f1 = 1e9;
-            let f2 = 1e9;
-            for (let oy = -1; oy <= 1; oy++) {
-              const gy2 = cgy + oy;
-              if (gy2 < 0 || gy2 >= CGH) continue;
-              for (let ox = -1; ox <= 1; ox++) {
-                const gx2 = cgx + ox;
-                if (gx2 < 0 || gx2 >= CGW) continue;
-                const k = gy2 * CGW + gx2;
-                const ddx = cpx[k] - wx;
-                const ddy = cpy[k] - wy;
-                const d = ddx * ddx + ddy * ddy;
-                if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
-              }
-            }
-            const ce = (Math.sqrt(f2) - Math.sqrt(f1)) / (CAUSTIC_CELL * 0.075);
-            const caustic = Math.exp(-ce * ce * 1.4) * 0.85 + Math.exp(-ce * 0.7) * 0.15;
-            // Sun glints blinking on and off along the bright lines, as in the pond.
-            // (On paper they sparkle across all the open water, as on the pond, not only in the sun.)
-            // (Light mode's are off now; they were:
-            // if (caustic > 0.55 && (sunHere > 0.3 || theme === "light") && hash(x + glintTick * 31, y - glintTick * 17) > (theme === "light" ? 0.9 : 0.95)) L += theme === "light" ? 0.45 : 0.2;)
-            if (theme === "dark" && caustic > 0.55 && sunHere > 0.3 && hash(x + glintTick * 31, y - glintTick * 17) > 0.95) L += 0.2;
-            L += caustic * (0.07 + 0.12 * albedo + 0.5 * sunHere * albedo);
-            // The koi's shadows on the floor, as in the pond: thrown down and to the right, a clear
-            // way from each fish, soft-edged, and darker where the sun comes through. A point is in
-            // shadow if a fish is up and to the left of it, so look back that way.
-            if (hs < FISH_H) {
-              const depthK = (FISH_H - Math.max(0, hs)) / FISH_H; // shallower floor, shorter shadow
-              const bx = (p >> 2) % PW - Math.round(KOI_SHADOW.x * depthK * sP);
-              const by = Math.floor((p >> 2) / PW) - Math.round(KOI_SHADOW.y * depthK * sP);
-              let fs = 0;
-              for (const [ox, oy, w] of [[0, 0, 0.4], [1, 0, 0.15], [-1, 0, 0.15], [0, 1, 0.15], [0, -1, 0.15]] as const) {
-                const qx = bx + ox;
-                const qy = by + oy;
-                if (qx >= 0 && qy >= 0 && qx < PW && qy < PH) fs += (fishPx[(qy * PW + qx) * 4 + 3] / 255) * w;
-              }
-              koiShadow = Math.min(1, fs * (1 + 0.4 * sunHere)); // laid on last, below
-            }
-            // The surface: sun on the water, broken by the blinds into stripes that glint as the
-            // water moves, and a faint sheen everywhere else.
-            const sunW = (sunAt(u, v - 0.6, WATER_H) + sunAt(u, v, WATER_H) + sunAt(u, v + 0.6, WATER_H)) / 3;
-            const glint = Math.max(0, Math.min(1, (gx * 0.45 - gy * 0.75) * 0.5)) ** 3;
-            L += SUN_BRIGHT * sunW * (0.15 + 1.1 * glint) + 0.025;
-            // Crests of the swell catch the room's light everywhere: long soft bands drifting
-            // across the whole surface, and the troughs between them dip a little darker.
-            const slope = -(gx * 0.6 + gy * 0.8) / 2.2;
-            L += Math.max(0, Math.min(1, slope)) ** 2 * 0.2 - Math.max(0, Math.min(1, -slope)) ** 2 * 0.05;
-            // The shoreline: a bright lapping edge where the water meets the walls and furniture,
-            // with a ripple or two travelling out from it.
-            const sd = shore[i];
-            if (sd < SHORE) {
-              const fall = 1 - sd / SHORE;
-              const lap = 0.5 + 0.5 * Math.sin(sd * 1.6 - t * 2.4 + (u + v) * 0.15);
-              L += fall * fall * fall * (0.015 + 0.045 * lap); // just a faint lapping glow, no hard line
-            }
-            // The waterline: where the surface meets a piece of furniture or a wall, a thin bright
-            // line of water, so you can see how deep everything stands.
-            // Measured on the surface itself, against each piece's footprint, so the line runs
-            // dead straight along every side rather than following the dots.
-            if (theme === "dark") {
-              const wx = C.x + (u - C.x) / mW;
-              const wy = C.y + (v - C.y) / mW;
-              const reach = WATERLINE.width * (VW / W);
-              for (const [x0, y0, x1, y1] of WATERLINE_PIECES) {
-                const dd = Math.hypot(Math.max(x0 - wx, 0, wx - x1), Math.max(y0 - wy, 0, wy - y1));
-                if (dd < reach) {
-                  waterline = true;
-                  break;
-                }
-              }
-            }
-            // Shallower water near its edges lets more light through, so it shades off softly.
-            if (theme === "dark") L *= 1 + 0.35 * (1 - Math.min(1, sd / SHORE_FAR));
-          }
-          // The parts you can hover glow faintly, with a slow breath, and light up when hovered.
-          // At night that's more light; on paper it's more ink (below), so it reads the same way.
-          let spotGlow = 0;
-          let doorLift = 0;
-          let hoverPiece = false; // this dot is part of the piece being hovered
-          let sparkle = 0; // a glint of glitter on a piece of furniture
-          let clickable = false; // this dot is part of a piece you can hover
-          let glitterScale = 1; // the desk, full of edges, glints a little less
-          if (anyGlow && !wet) {
-            const hd = hgt[i] > 0.03 ? hgt[i] : hgt[i] === -0.5 ? heightAt(j) : -1;
-            if (hd > 0 && hd < 99) {
-              const md = 1 + hd * LENS;
-              const dxr = C.x + (u - C.x) / md;
-              const dyr = C.y + (v - C.y) / md;
-              for (const sp of SPOTS) {
-                const g = glow[sp.id];
-                const z = sp.zone;
-                if (g > 0 && hd > sp.minH && dxr > z.x0 && dxr < z.x1 && dyr > z.y0 && dyr < z.y1) {
-                  const breath = 1; // steady: no pulsing
-                  spotGlow = g * breath;
-                  // While hovered, the piece itself dims a little so the label reads over it, and the
-                  // light stays on everything round it (the wall, the floor beside it).
-                  const dim = hot === sp.id && (hmapFurn(i, j) || sp.id === "visitors");
-                  if (dim) hoverPiece = true; // settled to one common level once the rim is applied
-                  if (hmapFurn(i, j) || sp.id === "visitors") {
-                    clickable = true;
-                    if (theme === "dark") L *= 1 + CLICK_LIFT; // the pieces you can open sit a little brighter
-                    glitterScale = sp.id === "work" ? GLITTER.desk : 1;
-                  }
-                  else if (theme === "dark") L = L * (1 + 0.45 * spotGlow) + 0.06 * spotGlow;
-                  // The door sits down in the dark rim, so it gets its own lift after the rim (below).
-                  if (sp.id === "visitors") doorLift = 1;
-                  break;
-                }
-              }
-            }
-          }
-          // Glitter: dots that catch the light and twinkle off, scattered differently each moment.
-          // The pieces you can hover glint mostly along their edges, with the odd glint inside;
-          // the rest of the furniture only now and then, so the clickable ones stand apart.
-          if (clickable || (!wet && hmapFurn(i, j))) {
-            const hc = hgt[i];
-            const edgeHere =
-              Math.abs(hAt(x + 1, y) - hc) > 0.02 || Math.abs(hAt(x - 1, y) - hc) > 0.02 || Math.abs(hAt(x, y + 1) - hc) > 0.02 || Math.abs(hAt(x, y - 1) - hc) > 0.02;
-            const chance = clickable ? (edgeHere ? GLITTER.edge : GLITTER.inside) * glitterScale : GLITTER.other;
-            const tw = Math.floor(t * GLITTER.rate);
-            if (hash(x * 1.3 + tw * 37.1, y * 0.7 - tw * 19.7) > 1 - chance) sparkle = clickable ? GLITTER.strength : GLITTER.strength * 0.6;
-          }
-          if (theme === "dark") L = L * EXPOSURE + EXPOSURE_LIFT; // the whole room a touch brighter
-          // A gentle S-curve: deeper darks, brighter lights, livelier middle.
-          L = Math.max(0, L);
-          L = Math.min(1.2, L);
-          const c = Math.min(1, L);
-          L = c * c * (3 - 2 * c) * 0.45 + L * 0.55;
-          L += (hash(x, y) - 0.5) * 0.035; // paper grain
-          // The koi's shadows go on last, so the water's sparkle doesn't wash them out.
-          if (koiShadow > 0 && theme === "dark") L *= 1 - KOI_SHADOW.dark * koiShadow;
-          if (theme === "light") {
-            // Ink instead of light: stretch the room's brightness across the ink ramp, the
-            // brightest spots on bare paper and the darkest in the deepest ink, then let the rim
-            // fade back to paper.
-            let ink = Math.min(1, Math.max(0, (INK.paper - L) / (INK.paper - INK.deep)));
-            // Furniture gets its own, wider range: tops pale where the light falls and deeper away
-            // from it, sides clearly in shade, so each piece reads as a solid with form.
-            const furn = !wet && hmapFurn(i, j);
-            if (furn) {
-              ink = Math.min(1, Math.max(0, (FURN_INK.paper - L) / (FURN_INK.paper - FURN_INK.deep)));
-              // The same treatment wherever a piece stands: tops a touch lighter, sides a touch deeper,
-              // and the far, shadowed end of the room lifted, so nothing lower down prints heavier.
-              const far = Math.min(1, Math.max(0, (v - FLOOR.y0) / (FLOOR.y1 - FLOOR.y0)));
-              ink *= 1 - 0.35 * far;
-              ink = hgt[i] > 0.03 ? ink * 0.85 : Math.min(1, ink * 1.08 + 0.03);
-              ink = Math.min(1, Math.max(0, 0.5 + (ink - 0.5) * FURN_CONTRAST.gain + FURN_CONTRAST.lift));
-            }
-            if (wet) {
-              ink *= LIGHT_SEE.ink; // clear water: a light tint over the floor
-              // Deeper where it meets the walls and furniture, clearing towards the open middle, so
-              // the water has shape and its edges read without a hard line.
-              const sdN = Math.min(1, shore[i] / SHORE_FAR);
-              ink *= LIGHT_SEE.middle + (LIGHT_SEE.edge - LIGHT_SEE.middle) * (1 - sdN * sdN * (3 - 2 * sdN));
-              ink += koiShadow * KOI_SHADOW.light * (1 - ink); // the koi's shadows, inked in
-            }
-            const kept = keptAt(i, j, u, v, wet);
-            // The walls recede at night because they're dim; in ink, dim would mean the most
-            // colour, so the walls (upright surfaces outside the floor) print much lighter.
-            let walled = false; // a dot on the walls (or on something hung there)
-            if (!wet && !kept && hgt[i] === -0.5 && !doorAt(i, j, u, v) && (u < FLOOR.x0 || u > FLOOR.x1 || v < FLOOR.y0 || v > FLOOR.y1))
-            {
-              walled = true;
-              // Capped, so the corner seams don't print as dark bars; then shaded from a deeper
-              // ink at the foot of the wall to a pale one at its top.
-              const ox = Math.max(FLOOR.x0 - u, u - FLOOR.x1) / ((C.x - FLOOR.x0) * LENS * WALL_H);
-              const oy = Math.max(FLOOR.y0 - v, v - FLOOR.y1) / ((C.y - FLOOR.y0) * LENS * WALL_H);
-              const up = Math.max(0, Math.min(1, Math.max(ox, oy)));
-              // (It was the room's own ink, capped and shaded, which came out flat with no edges:
-              // ink = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX) * (LIGHT_WALL_SHADE.top + (LIGHT_WALL_SHADE.foot - LIGHT_WALL_SHADE.top) * (1 - up));)
-              // Now a pale wash of their own: a soft ombré from the foot up, the side walls a shade
-              // apart from the end walls, and fine lines where they meet each other, the floor and the top.
-              const shared = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX); // the room's light and shade on them, kept faintly
-              const sideWall = ox > oy; // east and west, against north and south
-              const seam = Math.abs(ox - oy) < WALL_INK.seamW && up > 0.02; // the corner where two walls meet
-              const rim = up > 1 - WALL_INK.lineW || up < WALL_INK.lineW; // their top and their foot
-              ink =
-                WALL_INK.base +
-                WALL_INK.ombre * (1 - up) * (1 - up * 0.35) + // the ombré: deepest at the foot, easing out towards the top
-                (sideWall ? WALL_INK.side : 0) +
-                shared * WALL_INK.shade +
-                (seam || rim ? WALL_INK.line : 0) +
-                (edge > 0.12 ? WALL_INK.line * 0.6 : 0);
-            }
-            // Fade towards the paper at the rim, and beyond the tops of the walls, where the dark
-            // room sinks into black; otherwise the dark ground round the room prints as a heavy band.
-            const beyond = Math.max(TOP.x0 - u, u - TOP.x1, TOP.y0 - v, v - TOP.y1);
-            // Past the wall tops the dark ground would print deeper than the pale walls beside it,
-            // a speckled border round the fade; it gets no more ink than the tops of the walls.
-            if (!kept && beyond > 0) ink = Math.min(ink, LIGHT_WALL_MAX * LIGHT_WALL_SHADE.top);
-            const away = Math.min(1, Math.max(0, 1 - (beyond + LIGHT_EDGE_IN) / LIGHT_EDGE));
-            // The same fade as at night: the rim's dots thin out, and what's left pales towards the paper
-            // as the night's darkens towards black. (It faded steeper, and away beyond the wall tops:
-            // kept ? 1 : Math.pow(on, LIGHT_RIM) * (0.08 + 0.92 * away * away))
-            // (Then exactly the night's, kept ? 1 : 0.45 + 0.55 * on, but on paper that left the dark
-            // ground beyond the walls printing as a dark border.) Now the night's shape, fading all
-            // the way to the paper, and beyond the wall tops too.
-            let fade = kept ? 1 : on * (0.08 + 0.92 * away * away);
-            // The door and its frame run from their own full colour where they meet the water to
-            // exactly the faded walls' colour at the bottom, a smooth light-to-dark ramp between.
-            if (!wet && doorAt(i, j, u, v)) {
-              // Pushed up and down a little by blotchy noise, so the ramp's end is ragged like the rim.
-              const vv = v + (valueNoise(x, y, 7 * (3 / CELL_PX), 4) - 0.5) * DOOR_FADE.ragged;
-              const d0 = Math.min(1, Math.max(0, (vv - DOOR_FADE.from) / (DOOR_FADE.to - DOOR_FADE.from)));
-              const d = d0 * d0 * (3 - 2 * d0);
-              const wallInk = Math.min(ink * LIGHT_WALL, LIGHT_WALL_MAX); // what a wall here would get
-              ink = ink + (wallInk - ink) * d;
-              fade = 1 + (fade - 1) * d; // and the walls' fade at the bottom
-            }
-            // In one ink the colours would all print alike, so each colour gets its own depth of
-            // green instead: the books, notes, records and bedding stand apart from the wood.
-            if (LIGHT_MONO && !wet) {
-              const b = src[p + 2];
-              const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
-              // Things hung on the walls (the curtains, the posters) get more, since the walls print so pale.
-              const tone = (MONO_TONE[m] ?? 0) + (walled && m !== M.PLASTER && m !== M.WARM ? MONO_ON_WALL : 0);
-              ink = Math.min(1, Math.max(0, ink + tone));
-            }
-            // Glitter on paper: a glint knocks the ink back towards the paper where it's deep, and
-            // inks a dot where it's pale, so it twinkles on any shade. (It only showed at night.)
-            if (sparkle > 0) ink = ink > 0.35 ? ink * (1 - LIGHT_GLINT * sparkle) : Math.min(1, ink + LIGHT_GLINT * sparkle);
-            // On paper the highlight lifts towards the light rather than adding ink, so a hovered
-            // piece brightens instead of going dark and dull.
-            // Only while hovered: the faint glow at rest paled the pieces you can click (the desk, the
-            // bookshelf, the record player, the door) until their details washed out.
-            // (It was: if (spotGlow > 0) ink *= 1 - 0.5 * spotGlow;)
-            if (hoverPiece) ink *= 1 - 0.5 * spotGlow;
-            L = Math.pow(ink, INK.gamma) * fade;
-          } else {
-            L *= 0.45 + 0.55 * on;
-            // The door sits in the dark rim, so it's lifted steadily at rest to read like the desk and
-            // record player; hovering adds only the gentle lift it always had.
-            if (doorLift && !hoverPiece) L += DOOR_REST;
-            // A hovered piece (the door too) settles to the same dim level as every other, keeping a
-            // little of its own shading, so its label reads the same way over each.
-            if (hoverPiece) L = HOVER_LEVEL + (Math.min(L, 1) - HOVER_LEVEL) * 0.25;
-            // And a soft light on the wall round the hovered piece, as if it lit up behind.
-            else if (hotZone && hgt[i] === -0.5 && !hmapFurn(i, j)) {
-              const hw = heightAt(j);
-              if (hw < 99) {
-                const mw = 1 + hw * LENS;
-                const rx = C.x + (u - C.x) / mw;
-                const ry = C.y + (v - C.y) / mw;
-                const dx = Math.max(hotZone.x0 - rx, 0, rx - hotZone.x1);
-                const dy = Math.max(hotZone.y0 - ry, 0, ry - hotZone.y1);
-                L += HOVER_WALL.light * Math.exp(-Math.hypot(dx, dy) / HOVER_WALL.reach) * (1 - 0.4 * Math.min(1, hw / WALL_H));
-              }
-            }
-            L += sparkle;
-          }
-          // A piece of furniture's side below the surface: seen through the water.
-          let submerged = false;
-          if (waterline) L += WATERLINE.light;
-          if (WATERLINE.sides && theme === "dark" && !wet && sideH(i) >= 0 && sideH(i) < WATER_H) {
-            submerged = true;
-            L = 0.07 + (L - 0.07) * WATER_SEE.keep;
-            // (A line here too, where the side leaves the water, came out jagged: the sides'
-            // heights step from dot to dot. The straight line on the surface does the job.)
-          }
-          const k0 = Math.max(0, Math.min(last, Math.floor(L * last + n)));
-          let k = k0;
-          // Seen through the water: its greenish blue. On paper the water is see-through: a share of
-          // the dots under it print in the floor's own greens, so the floor reads through the cyan
-          // like a second ink (dithered on a pattern of its own, so it doesn't line up with the shading).
-          const throughWater = theme === "light" && hash(x * 0.71 + 3.1, y * 1.37 + 7.3) < LIGHT_SEE.through;
-          if (waterline && k0 > 0) k = WATER_BASE + k0; // the waterline, in the water's own colour
-          else if ((wet || submerged) && k0 > 0 && !throughWater) { // (dark mode only, before the light mode trial)
-            // Under the water: whatever lies there, in its own colour tinted with the water's.
-            const b = src[p + 2];
-            const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
-            k = WET_BASE + (m <= MAT_RAMPS.length ? m : 0) * LEVELS + k0;
-          } else if (wet && k0 > 0 && !throughWater) k += WATER_BASE;
-          else if (k0 > 0) { // (dark mode only, before the light mode trial)
-            // Out of the water: the shade in the colour of whatever was painted here.
-            const b = src[p + 2];
-            const m = b > 128 ? (b >= 252 ? 0 : Math.round((b - 128) / 8)) : Math.round(b / 8);
-            if (m > 0 && m <= MAT_RAMPS.length) k = MAT_BASE + (m - 1) * LEVELS + k0;
-          }
-          levels[i] = k;
-          const col = PALETTE[k];
-          out[o] = col[0];
-          out[o + 1] = col[1];
-          out[o + 2] = col[2];
-          out[o + 3] = k === 0 ? 0 : 255;
+          if (u < u0 || u > u1 || v < v0 || v > v1) continue;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+          const jx = fj % PW;
+          const jy = (fj - jx) / PW;
+          if (jx < jx0) jx0 = jx;
+          if (jx > jx1) jx1 = jx;
+          if (jy < jy0) jy0 = jy;
+          if (jy > jy1) jy1 = jy;
         }
       }
-      bctx.putImageData(image, 0, 0);
-
+      // Wipe what was painted last time.
       const FW = W * S;
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const sp = sprite[levels[y * W + x]];
-          let o = y * S * FW + x * S;
-          for (let r = 0, q = 0; r < S; r++, o += FW) {
-            for (let c = 0; c < S; c++, q++) screen32[o + c] = sp[q];
+      if (koiDirty) {
+        const [a0, b0, a1, b1] = koiDirty;
+        for (let r = b0 * S; r < (b1 + 1) * S; r++) koi32.fill(0, r * FW + a0 * S, r * FW + (a1 + 1) * S);
+      }
+      const had = koiDirty;
+      koiDirty = null;
+      if (x1 >= 0 && jx1 >= 0) {
+        const jw = jx1 - jx0 + 1;
+        const fishPx = fctx.getImageData(jx0, jy0, jw, jy1 - jy0 + 1).data;
+        const sprite = (sprites[theme + S] ??= buildSprites(S, theme));
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const i = y * W + x;
+            const fj = koiAt[i];
+            if (fj < 0) continue;
+            const jx = fj % PW;
+            const jy = (fj - jx) / PW;
+            if (jx < jx0 || jx > jx1 || jy < jy0 || jy > jy1) continue;
+            const fq = ((jy - jy0) * jw + (jx - jx0)) * 4;
+            if (fishPx[fq + 3] / 255 <= 0.4) continue;
+            const u = warpU[i];
+            const v = warpV[i];
+            const lum = fishPx[fq] / 255;
+            const kind = koiKindOf(fishPx[fq + 2]);
+            // The blinds' stripes, softened by the water above, so they wash over the fish
+            // instead of lining it.
+            const sunF = (fishSun(u, v - 1.4, FISH_H) + fishSun(u, v, FISH_H) + fishSun(u, v + 1.4, FISH_H) + fishSun(u, v - 0.7, FISH_H) + fishSun(u, v + 0.7, FISH_H)) / 5;
+            const ripple = Math.max(0, Math.sin(u * 1.7 + t * 1.2 + Math.sin(v * 1.3 - t)) * Math.sin(v * 1.5 - t * 0.9 + Math.sin(u * 1.1 + t * 0.7)));
+            let fl = lum * (0.66 + 0.3 * sunF + 0.12 * ripple) * (0.5 + 0.5 * rim[i]);
+            fl = Math.max(0, Math.min(1, fl));
+            const n = BAYER[(y & 3) * 4 + (x & 3)];
+            const step = Math.max(0, Math.min(KOI_STEPS - 1, Math.floor(fl * (KOI_STEPS - 1) + n)));
+            const sp = sprite[LEVELS + KOI_STEPS * kind + step];
+            let o = y * S * FW + x * S;
+            for (let r = 0, q = 0; r < S; r++, o += FW) {
+              for (let c = 0; c < S; c++, q++) koi32[o + c] = sp[q];
+            }
           }
         }
+        koiDirty = [x0, y0, x1, y1];
       }
-      ctx.putImageData(screen, 0, 0);
+      // Put back only the part that changed: last time's dots and this time's.
+      const box = had && koiDirty ? [Math.min(had[0], koiDirty[0]), Math.min(had[1], koiDirty[1]), Math.max(had[2], koiDirty[2]), Math.max(had[3], koiDirty[3])] : had ?? koiDirty;
+      if (box) kctx.putImageData(koiImage, 0, 0, box[0] * S, box[1] * S, (box[2] - box[0] + 1) * S, (box[3] - box[1] + 1) * S);
+    };
+
+    /** Ask the renderer for a frame of the room at this moment (queued if it's still busy). */
+    const requestDraw = (time: number) => {
+      if (busy) {
+        queued = time;
+        return;
+      }
+      busy = true;
+      while (splashes.length && time / 1000 - splashes[0].t0 > 3.5) splashes.shift();
+      renderer.draw({
+        time,
+        theme,
+        hot,
+        koi: koi.map((f) => ({ spine: f.spine, phase: f.phase, length: f.length, width: f.width, variety: f.variety, patches: f.patches, speed: f.speed, cruise: f.cruise })),
+        splashes,
+      });
+    };
+    /** The whole picture at one moment: the koi, the room, then (when it's drawn) the koi's dots over it. */
+    const drawAll = (time: number) => {
+      nowT = time / 1000;
+      stepKoi(time);
+      requestDraw(time);
     };
 
     let raf = 0;
@@ -2377,14 +2719,40 @@ export default function Room({ spots }: { spots: Spots }) {
     let lastDraw = -Infinity;
     const STILL = 6000; // with reduced motion, the room is drawn at one moment and holds still
 
+    // Keeping the page light: a frame of the room is a lot of work (colouring every dot), so the
+    // loop measures what each frame costs and spaces them out. In the worker the room can take most
+    // of its own thread; drawn on the page (no worker), it keeps to about a third of it, leaving
+    // the rest for scrolling, hovering and clicking. A fast machine still gets the full FPS.
+    // (Before, a frame was drawn every 1000 / FPS ms whatever it cost.)
+    const BUSY = offscreen ? 0.75 : 0.33; // the share of its thread the room may take
+    const MIN_FPS = 4; // but never slower than this while it's on screen
+    // While the page is scrolling, the room holds still (only when it's drawn on the page), so the scroll stays smooth.
+    let scrollingUntil = 0;
+    // The koi move and are painted up to KOI_FPS times a second, between the room's frames: only
+    // their few hundred dots, so it costs little.
+    const KOI_FPS = 30;
+    let lastKoi = -Infinity;
     const frame = (time: number) => {
       if (!running) return;
-      if (time - lastDraw >= 1000 / FPS) {
-        lastDraw = time;
-        render(time);
+      nowT = time / 1000;
+      const gap = Math.min(1000 / MIN_FPS, Math.max(1000 / FPS, cost / BUSY));
+      const koiDue = time - lastKoi >= 1000 / KOI_FPS - 2;
+      if (koiDue) {
+        lastKoi = time;
+        stepKoi(time);
       }
+      if (!busy && time - lastDraw >= gap && (offscreen || time >= scrollingUntil)) {
+        lastDraw = time;
+        requestDraw(time);
+        // (Before, the room was drawn right here: render(time), timed for the gap.)
+      }
+      if (koiDue) paintKoi(time);
       raf = requestAnimationFrame(frame);
     };
+    const onScroll = () => {
+      scrollingUntil = performance.now() + 180;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
     const start = () => {
       if (reduceMotion || running || !visible || document.hidden) return;
       running = true;
@@ -2396,10 +2764,10 @@ export default function Room({ spots }: { spots: Spots }) {
     };
 
     resize();
-    render(reduceMotion ? STILL : performance.now());
+    drawAll(reduceMotion ? STILL : performance.now());
     const ro = new ResizeObserver(() => {
       resize();
-      render(reduceMotion ? STILL : performance.now());
+      drawAll(reduceMotion ? STILL : performance.now());
     });
     ro.observe(wrap);
     const io = new IntersectionObserver(([entry]) => {
@@ -2417,8 +2785,8 @@ export default function Room({ spots }: { spots: Spots }) {
       const next = pageTheme();
       if (next === theme) return;
       theme = next;
-      PALETTE = THEMES[theme].palette;
-      if (!running) render(reduceMotion ? STILL : performance.now());
+      sprites[theme + S] ??= buildSprites(S, theme);
+      if (!running) drawAll(reduceMotion ? STILL : performance.now());
     });
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
@@ -2462,7 +2830,7 @@ export default function Room({ spots }: { spots: Spots }) {
         if (id) for (const el of label.querySelectorAll<HTMLElement>("[data-spot]")) el.hidden = el.dataset.spot !== id;
         label.style.opacity = id ? "1" : "0";
       }
-      if (!running) render(reduceMotion ? STILL : performance.now()); // still frame: show the glow anyway
+      if (!running) drawAll(reduceMotion ? STILL : performance.now()); // still frame: show the glow anyway
     };
 
     const onDown = (e: PointerEvent) => {
@@ -2564,7 +2932,11 @@ export default function Room({ spots }: { spots: Spots }) {
       ro.disconnect();
       io.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("scroll", onScroll);
       themeWatch.disconnect();
+      renderer.dispose();
+      roomCanvas.remove();
+      bloom.remove();
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
@@ -2578,10 +2950,11 @@ export default function Room({ spots }: { spots: Spots }) {
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label="Looking down into a small, lived-in room in the late afternoon, flooded to just below the top of the bed. Sun through half-open blinds falls in stripes across the water, where two koi swim (a showa and a tancho) between an unmade bed with a cat curled up on it, a desk with a monitor and lamp (it opens the work), a record player (your last played track), a bookshelf (it opens about me), a plant, a bedside lamp (brighter side, coming soon) and an open door (the visitor count). Tap the water to drop food for the koi, tap a fish to scare it, or drag a fish to move it."
+        aria-label="Looking down into a small, lived-in room in the late afternoon, flooded to just below the top of the bed. Sun through half-open blinds falls in stripes across the water, where two koi swim (a showa and a tancho) between an unmade bed with a cat curled up on it, a desk with a monitor and lamp (it opens the work), a record player (your last played track), a bookshelf (it opens about me), a plant, a bedside lamp (light mode, in progress) and an open door (the visitor count). Tap the water to drop food for the koi, tap a fish to scare it, or drag a fish to move it."
         className="absolute inset-0 h-full w-full touch-none"
       />
-      <canvas ref={bloomRef} aria-hidden className="room-bloom pointer-events-none absolute inset-0 h-full w-full" />
+      {/* That canvas shows the koi (see paintKoi); the room's dots go under it and the bloom over it, both added by the effect.
+          (Before: the room canvas here, then <canvas ref={koiRef} className="room-koi …" />, then <canvas ref={bloomRef} className="room-bloom …" />.) */}
       {/* Follows the pointer over the desk, the record player or the door: what it is or opens. */}
       <div ref={labelRef} aria-hidden className="room-label pointer-events-none absolute left-0 top-0 opacity-0">
         {SPOTS.map(({ id }) => (

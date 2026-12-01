@@ -4,7 +4,7 @@ import Footer from "@/components/Footer";
 import RevealOnScroll from "@/components/RevealOnScroll";
 import ThemedVideo from "@/components/ThemedVideo";
 // import ThemeToggle from "@/components/ThemeToggle";
-// import ThemeSwitch from "@/components/ThemeSwitch"; // the page follows the site's theme now
+import ThemeSwitch from "@/components/ThemeSwitch";
 import { getImagePath } from "@/utils/getImagePath";
 
 const asset = (name: string) => getImagePath(`/projects/siemens-energy-design-system/${name}`);
@@ -31,7 +31,7 @@ export default function ProjectPage() {
               <h1 className="text-2xl md:text-3xl font-semibold text-foreground">
                 NOEDRA Design system
               </h1>
-              {/* <ThemeSwitch /> — the page follows the site's theme now, switched by the room's lamp */}
+              <ThemeSwitch />
             </div>
             <p className="text-muted-foreground leading-relaxed">
               Building a shared design foundation for Siemens Energy&apos;s digital grid products,
