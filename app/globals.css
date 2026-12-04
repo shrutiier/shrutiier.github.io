@@ -235,9 +235,18 @@ body {
 }
 
 .room-bloom {
-  filter: blur(10px);
+  filter: blur(14px); /* (was 10px, opacity 0.2: a stronger haze now, for the dreamier room) */
   mix-blend-mode: screen;
-  opacity: 0.2;
+  opacity: 0.38;
+}
+/* The night room's soft edge: it fades out under a feathered mask (Room.tsx SOFT_EDGE) instead of
+   breaking up into dots. */
+:root:not(.light) .room canvas {
+  /* was: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent) */
+  -webkit-mask-image: linear-gradient(to right, transparent, rgba(0,0,0,0.35) 8%, #000 22%, #000 78%, rgba(0,0,0,0.35) 92%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,0.35) 6%, #000 18%, #000 82%, rgba(0,0,0,0.35) 94%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, rgba(0,0,0,0.35) 8%, #000 22%, #000 78%, rgba(0,0,0,0.35) 92%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,0.35) 6%, #000 18%, #000 82%, rgba(0,0,0,0.35) 94%, transparent);
+  mask-composite: intersect;
 }
 /* On paper the glow darkens rather than lights, as the pond's does. */
 /* On paper the glow darkens rather than lights, as the pond's does. */
