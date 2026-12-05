@@ -42,13 +42,17 @@ const STOPS: [number, RGB][] = [
 // The water's greenish blue: the same steps of brightness as the greens, turned towards teal, so
 // it sits in the same glow without matching it.
 // (Was a bright teal: [0, [4, 10, 9]], [0.25, [12, 37, 36]], [0.5, [14, 86, 82]], [0.75, [44, 168, 150]], [1, [164, 238, 212]].)
-// Now a soft sage, greyed and only a little green, to sit with the sage furniture.
+// A soft sage, greyed and only a little green (the room read all green):
+// [0, [4, 9, 8]], [0.25, [18, 34, 31]], [0.5, [44, 78, 70]], [0.75, [104, 146, 130]], [1, [204, 230, 216]]
+// Now a clear aqua, bluer than the old teal, so it stands apart from the sage furniture.
+// (Then a deeper aqua: [0, [3, 8, 11]], [0.25, [12, 34, 46]], [0.5, [24, 84, 110]], [0.75, [70, 162, 196]], [1, [184, 232, 250]].)
+// Now lighter and airier.
 const WATER_STOPS: [number, RGB][] = [
-  [0, [4, 9, 8]],
-  [0.25, [18, 34, 31]],
-  [0.5, [44, 78, 70]],
-  [0.75, [104, 146, 130]],
-  [1, [204, 230, 216]],
+  [0, [4, 10, 13]],
+  [0.25, [20, 52, 66]],
+  [0.5, [50, 128, 158]],
+  [0.75, [120, 204, 228]],
+  [1, [214, 244, 255]],
 ];
 const ramp = (stops: [number, RGB][]) =>
   Array.from({ length: LEVELS }, (_, k) => {
@@ -185,15 +189,27 @@ const MATERIALS: Record<string, [number, [number, RGB][]]> = {
   // PLASTER: [10, [[0, [7, 5, 5]], [0.25, [36, 27, 27]], [0.5, [94, 72, 72]], [0.75, [168, 138, 136]], [1, [236, 216, 214]]]],
   // A deeper, quieter green, to go with the jade furniture:
   // PLASTER: [10, [[0, [4, 7, 5]], [0.25, [22, 38, 30]], [0.5, [58, 94, 76]], [0.75, [120, 164, 140]], [1, [214, 238, 224]]]],
-  // Now a greyer olive, the sage furniture's family, so the furniture still stands out.
-  PLASTER: [10, [[0, [5, 6, 4]], [0.25, [24, 28, 20]], [0.5, [60, 68, 52]], [0.75, [118, 130, 104]], [1, [214, 222, 200]]]],
+  // A greyer olive, the sage furniture's family (read dull):
+  // PLASTER: [10, [[0, [5, 6, 4]], [0.25, [24, 28, 20]], [0.5, [60, 68, 52]], [0.75, [118, 130, 104]], [1, [214, 222, 200]]]],
+  // A livelier, fresher olive (the room read all green):
+  // PLASTER: [10, [[0, [5, 7, 3]], [0.25, [28, 36, 18]], [0.5, [74, 92, 46]], [0.75, [146, 170, 100]], [1, [230, 240, 196]]]],
+  // A warm butter cream (printed mustard and muddy at the walls' low opacity):
+  // PLASTER: [10, [[0, [8, 7, 3]], [0.25, [46, 38, 16]], [0.5, [124, 104, 48]], [0.75, [216, 186, 104]], [1, [255, 244, 200]]]],
+  // A clean cool white (printed a flat grey in the dark room):
+  // PLASTER: [10, [[0, [7, 8, 9]], [0.25, [40, 44, 48]], [0.5, [112, 120, 128]], [0.75, [198, 208, 216]], [1, [250, 253, 255]]]],
+  // A soft sky blue (printed a deep denim in the dark room):
+  // PLASTER: [10, [[0, [5, 7, 10]], [0.25, [30, 44, 62]], [0.5, [84, 120, 164]], [0.75, [156, 196, 236]], [1, [232, 244, 255]]]],
+  // Back to the livelier olive green:
+  // PLASTER: [10, [[0, [5, 7, 3]], [0.25, [28, 36, 18]], [0.5, [74, 92, 46]], [0.75, [146, 170, 100]], [1, [230, 240, 196]]]],
+  // Now a lighter, brighter lime green, shown softly (WALL_OPACITY).
+  PLASTER: [10, [[0, [5, 8, 2]], [0.25, [34, 52, 10]], [0.5, [96, 146, 28]], [0.75, [170, 220, 80]], [1, [238, 255, 190]]]],
   BOARDS: [11, [[0, [4, 4, 4]], [0.25, [20, 19, 18]], [0.5, [50, 46, 43]], [0.75, [100, 93, 87]], [1, [182, 172, 162]]]], // the floor: dark ash, apart from the walls and furniture
   MUSTARD: [9, [[0, [8, 6, 1]], [0.25, [36, 28, 4]], [0.5, [96, 74, 8]], [0.75, [196, 154, 30]], [1, [250, 226, 140]]]],
 };
 const M = Object.fromEntries(Object.entries(MATERIALS).map(([k, [id]]) => [k, id])) as Record<keyof typeof MATERIALS, number>;
 // The walls' opacity over the dark page: their dots keep the same shade (same ramp, same steps
 // from dark to light) but are mixed towards the background, like lowering their opacity.
-const WALL_OPACITY = 0.2; // (was 0.3)
+const WALL_OPACITY = 0.12; // (was 0.3, then 0.2, 0.38, 0.5, 0.7, 0.38, 0.26, 0.18) softer still
 // How blotchy the fade round the room's edge is: 1 broke it into uneven clumps; 0 fades evenly all
 // the way round (the dots still dissolve one by one, so it stays soft).
 const RIM_WOBBLE = 0;
@@ -249,7 +265,7 @@ THEMES.light.palette.push(...(LIGHT_MONO ? MAT_RAMPS.flatMap(() => ramp(LIGHT_ST
 // tint: how far each colour is pulled towards the water's (0 clear, 1 all water); keep: how much of
 // the floor's light and shade survives (it was 0.62); blur: how soft it goes (1 as before);
 // edges: how dark the outlines under the water print (1 none).
-const WATER_SEE = { tint: 0.68, keep: 0.7, blur: 0.45, edges: 0.75 }; // (keep was 0.8: the water a little dimmer now)
+const WATER_SEE = { tint: 0.3, keep: 0.7, blur: 0.45, edges: 0.75 }; // (keep was 0.8: the water a little dimmer now; tint was 0.68, then 0.45: the water now more see-through)
 // Where the surface meets a piece of furniture: the part of its side below the surface is seen
 // through the water too, and a bright line of water runs round it at the surface, so you can tell
 // how deep it stands. light: how much brighter that line is.
@@ -296,6 +312,7 @@ const STIPPLE = {
   lift: 1.8, // how much brighter than its shade a dot's pastel shines (was 1.25)
   tick: 0.45,
   size: 0.5, // was 0.42
+  gap: 0.72, // how much of a dot's colour fills the space round it (was 0.12, a dark border)
   scatter: 0.35, // how much dots stray into the next patch's colour
   // In order round the patches: pink, lavender, sky, mint, peach. (Was pink, lavender, peach, mint, sky.)
   hues: [[255, 140, 200], [185, 150, 255], [130, 195, 255], [140, 240, 200], [255, 185, 135]] as RGB[],
@@ -306,7 +323,8 @@ const SOFT_EDGE = true;
 // const PASTEL = { lift: 0.22, sat: 1.25 };
 // const PASTEL = { lift: 0.34, sat: 1.5 };
 // const PASTEL = { lift: 0.45, sat: 1.6 };
-const PASTEL = { lift: 0.25, sat: 2 }; // bright and saturated, each thing in its own colour and more coloured, after the inspo
+// const PASTEL = { lift: 0.25, sat: 2 };
+const PASTEL = { lift: 0.32, sat: 2 }; // bright and saturated, each thing in its own colour and more coloured, after the inspo
 {
   const pastel = ([r, g, b]: RGB): RGB => {
     const mx = Math.max(r, g, b);
@@ -353,7 +371,9 @@ function buildSprites(S: number, theme: Theme) {
     const gap =
       theme === "light"
         ? col.map((c, i) => Math.round(c + (BACKGROUND[i] - c) * LIGHT_BORDER))
-        : col.map((c, i) => BACKGROUND[i] + (c - BACKGROUND[i]) * 0.12); // the border: a faint tint of the dot's green, as in the pond
+        : stipple
+          ? col.map((c, i) => BACKGROUND[i] + (c - BACKGROUND[i]) * STIPPLE.gap) // no dark border: the dots run into each other, as in the inspo
+          : col.map((c, i) => BACKGROUND[i] + (c - BACKGROUND[i]) * 0.12); // the border: a faint tint of the dot's green, as in the pond
     // A gap of 0.36 cell round each dot, heavier than the pond's 0.1.
     // On paper the gaps show the paper, so a wide one washes the colour out like lowered opacity:
     // light mode uses the pond's thin gap (0.1 cell) and prints solid.
@@ -951,7 +971,8 @@ function drawRoom(
 
   // Rug, woven in bands, with a fringe at each end.
   plane(0.004);
-  mat = M.ROSE;
+  // mat = M.ROSE; // (showed purple through the clearer water)
+  mat = M.CREAM; // a pale cream rug, which reads as soft aqua under the water
   const RUG = { x0: 40, y0: 76, x1: 74, y1: 106 };
   rect(RUG.x0, RUG.y0, RUG.x1 - RUG.x0, RUG.y1 - RUG.y0, 0.62);
   rect(RUG.x0 + 1.5, RUG.y0 + 1.5, RUG.x1 - RUG.x0 - 3, RUG.y1 - RUG.y0 - 3, 0.42);
