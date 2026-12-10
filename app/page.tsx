@@ -13,8 +13,8 @@ export default function Home() {
       {/* Centered container — has horizontal padding only on larger screens */}
       {/* flex-1 lets the column fill the screen, so the footer can sit at the bottom */}
       <div className="flex flex-1 flex-col page-column">
-        {/* Pond, name, work and last played sit an equal 64px apart. */}
-        <div className="flex flex-col gap-16 pt-20">
+        {/* Pond, name, projects and last played sit an equal 88px apart (was gap-16, 64px). */}
+        <div className="flex flex-col gap-22 pt-20">
           {/* Pond — runs between the guide lines and fades into the page on every side */}
           <section className="reveal" data-reveal>
             <div className="page-bleed">
@@ -27,24 +27,32 @@ export default function Home() {
             <div className="mb-2 flex items-baseline gap-2">
               <h1
                 className="text-[30px] md:text-[30px] leading-none"
-                style={{ fontFamily: "var(--font-ibm-plex-serif), serif", fontWeight: 700, color: "var(--accent)" }}
+                style={{
+                  fontFamily: "var(--font-ibm-plex-serif), serif",
+                  fontWeight: 700,
+                  color: "var(--accent)",
+                }}
               >
                 shruti iyer
               </h1>
             </div>
-            <p className="text-muted-foreground text-[15px] max-w-2xl">
-              Product Designer
-            </p>
+            <p className="text-muted-foreground text-[15px] max-w-2xl">Product Designer</p>
           </section>
 
           {/* Work — each project fades up on its own, one after another (see Work) */}
           <section>
+            <h2 className="mb-[2px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground">
+              projects
+            </h2>
             <Work />
             {/* <Art /> — artworks hidden for now */}
           </section>
 
           {/* Last played and visit tally — part of the page, not the pinned footer */}
           <section className="text-xs reveal" data-reveal>
+            <h2 className="mb-4 font-mono text-[12px] uppercase tracking-wide text-muted-foreground">
+              last played
+            </h2>
             <LastPlayed />
             <VisitorCount />
           </section>

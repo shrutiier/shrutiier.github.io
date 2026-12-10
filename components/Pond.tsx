@@ -19,16 +19,18 @@ const DAMPING = 0.985;
 const REFRACTION = 2;
 const SPECULAR = 0.08;
 const SEGMENTS = 16;
-const LEVELS = 9;
+export const LEVELS = 9;
 // The pond's outline: a rounded rectangle, fading out dot by dot at its rim. POND_ASPECT is its
 // width over its height and POND_CORNER the corner radius as a share of the height: 0.5 gives
 // fully round ends (and with an aspect of 1, a circle). POND_ROUND off brings back the original
 // wide screen with its soft rectangular edges.
 const POND_ROUND = true;
 const POND_ASPECT = 1.4;
-const POND_CORNER = 0.4;
+// const POND_CORNER = 0.4;
+const POND_CORNER = 0.22; // a tighter corner radius
 // How far in from the outline the picture starts to dissolve, as a share of the height.
-const POND_FADE = 0.26;
+// const POND_FADE = 0.26;
+const POND_FADE = 0.22; // a slightly narrower fade at the rim
 // The rounded pond reuses the wide pond's layout of pads and rocks, drawn this far in towards
 // the middle so they sit in the water rather than out in the faded rim.
 const ROUND_PULL = POND_ASPECT >= 1.4 ? 0.93 : 0.74;
@@ -64,15 +66,18 @@ function pondEdge(x: number, y: number, W: number, H: number) {
   }
   return { d, nx, ny };
 }
-const CELL = 4; // CSS pixels per cell
+// const CELL = 4; // CSS pixels per cell
+const CELL = 3; // CSS pixels per cell: smaller dots (K scales everything else to match)
 // The scene was laid out on 4px cells. Sizes and counts measured in cells are scaled by K,
 // so the pixels can shrink without moving or resizing anything in the pond.
 const K = 4 / CELL;
 
 // 4×4 Bayer matrix: ordered dithering, as on early monochrome displays.
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
+  (v) => (v + 0.5) / 16
+);
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 
 /**
  * Brightness to colour, one scheme per site theme.
@@ -82,7 +87,7 @@ type RGB = [number, number, number];
  * shadowed water is pale and the lit koi and pads take the deepest ink.
  * The background is the page colour, so switched-off dots vanish into it.
  */
-const SCHEMES: Record<"dark" | "light", { stops: [number, RGB][]; background: RGB }> = {
+export const SCHEMES: Record<"dark" | "light", { stops: [number, RGB][]; background: RGB }> = {
   dark: {
     stops: [
       [0, [5, 9, 3]],
@@ -105,14 +110,15 @@ const SCHEMES: Record<"dark" | "light", { stops: [number, RGB][]; background: RG
   },
 };
 
-type Scheme = { palette: RGB[]; background: RGB; light: boolean };
+export type Scheme = { palette: RGB[]; background: RGB; light: boolean };
 
 /**
  * Koi colours, in both schemes (the dark pond uses a dimmer set, see KOI_DARK). Each variety is a short ladder, darkest
  * (the shaded flank) to lightest (the sunlit back), and these are appended to the palette after
  * the LEVELS water tones: a cell's level is LEVELS + KOI_STEPS * kind + step.
  */
-const KOI_STEPS = 6;
+export const KOI_STEPS = 6;
+/* The koi in their own colours (white, red, sumi black, gold), before they went green:
 const KOI: RGB[][] = [
   [[118, 138, 182], [160, 177, 212], [204, 215, 236], [234, 240, 250], [250, 252, 255], [255, 255, 255]], // showa: white patches, cool-shadowed
   [[140, 0, 16], [190, 0, 20], [232, 6, 26], [255, 24, 30], [255, 52, 38], [255, 88, 62]], // showa: vivid red patches
@@ -127,22 +133,59 @@ const KOI_DARK: RGB[][] = [
   [[22, 24, 32], [32, 35, 46], [44, 48, 62], [58, 63, 80], [76, 82, 100], [98, 105, 124]],
   KOI[3].map((c) => c.map((v) => Math.round(v * 0.9)) as RGB),
 ];
+*/
+// The koi in the pond's greens: the same fish and the same markings, each colour now a green of
+// its own brightness (white the palest, red a mid green, sumi the deepest), so the spots still read.
+const ladder = (a: RGB, b: RGB): RGB[] =>
+  Array.from(
+    { length: KOI_STEPS },
+    (_, i) => a.map((v, k) => Math.round(v + ((b[k] - v) * i) / (KOI_STEPS - 1))) as RGB
+  );
+const KOI: RGB[][] = [
+  // ladder([150, 186, 110], [250, 253, 238]), // white — too close to the pale water
+  // ladder([104, 154, 44], [182, 214, 124]), // white — a mid green, the same as the water: the fish vanished
+  ladder([58, 116, 8], [118, 168, 46]), // white: the accent green, deeper than the water around it
+  // ladder([36, 84, 0], [70, 124, 8]), // red
+  ladder([22, 54, 0], [40, 84, 0]), // red
+  // ladder([14, 30, 0], [32, 58, 2]), // sumi
+  ladder([8, 18, 0], [18, 34, 0]), // sumi
+  ladder([104, 156, 26], [190, 222, 108]), // gold
+];
+// At night: dimmer, and the sumi lifted so it doesn't vanish into the dark water.
+const KOI_DARK: RGB[][] = [
+  ladder([92, 140, 40], [214, 245, 160]),
+  ladder([38, 76, 4], [86, 140, 18]),
+  ladder([24, 44, 8], [58, 92, 20]),
+  ladder([76, 124, 10], [168, 216, 60]),
+];
 
 // Which koi colour a fish pixel is, carried in the blue channel of the fish canvas (whose red
 // channel is brightness). Tags are 60
 // apart so a blended edge still rounds to the right colour.
-const KOI_WHITE = 40, KOI_RED = 100, KOI_SUMI = 160, KOI_GOLD = 220;
+const KOI_WHITE = 40,
+  KOI_RED = 100,
+  KOI_SUMI = 160,
+  KOI_GOLD = 220;
 const koiKindOf = (tag: number) => Math.max(0, Math.min(3, Math.round((tag - KOI_WHITE) / 60)));
 // The brightness each colour is painted at, in both themes. In the dark pond these are the only
 // difference between them; in light mode the painted brightness over this is the flank shading.
 const KOI_LUM = [1, 0.72, 0.5, 0.8];
-const KOI_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const;
+const KOI_DIRS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+] as const;
 
 // In the light scheme, shadows pull the water towards this brightness instead of darkening it.
 // Darkening would mean less ink, and the shadows would print as pale, almost white, patches.
 const SHADOW_INK = 0.6;
 
-function makeScheme(theme: "dark" | "light"): Scheme {
+export function makeScheme(theme: "dark" | "light"): Scheme {
   const { stops, background } = SCHEMES[theme];
   const palette = Array.from({ length: LEVELS }, (_, k) => {
     const v = k / (LEVELS - 1);
@@ -158,7 +201,7 @@ function makeScheme(theme: "dark" | "light"): Scheme {
 }
 
 /** The theme the page is showing, from the class ThemeProvider puts on <html>. */
-function pageTheme(): "dark" | "light" {
+export function pageTheme(): "dark" | "light" {
   return document.documentElement.classList.contains("light") ? "light" : "dark";
 }
 
@@ -189,14 +232,44 @@ type Fish = {
 };
 
 // A rock on the pond floor: a lumpy outline (radius per angle step), squashed a little.
-type Rock = { x: number; y: number; r: number; squash: number; angle: number; lumps: number[]; lum: number };
+type Rock = {
+  x: number;
+  y: number;
+  r: number;
+  squash: number;
+  angle: number;
+  lumps: number[];
+  lum: number;
+};
 
 // Where food was dropped. Never drawn: you see it through the fish gathering to eat.
 type Feed = { x: number; y: number; until: number; nibbleAt: number };
 
-type Leaf = { x: number; y: number; vx: number; vy: number; angle: number; spin: number; size: number; lum: number };
+type Leaf = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  spin: number;
+  size: number;
+  lum: number;
+};
 
-type Pad = { x: number; y: number; vx: number; vy: number; angle: number; spin: number; r: number; lum: number; flower: boolean; glow: number; fixed?: boolean; bare?: boolean };
+type Pad = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  spin: number;
+  r: number;
+  lum: number;
+  flower: boolean;
+  glow: number;
+  fixed?: boolean;
+  bare?: boolean;
+};
 
 // Showa: a white koi with big red blotches down its back, one on the head, and black (sumi)
 // patches wrapping round them and the base of the front fins.
@@ -230,7 +303,6 @@ function speckles(rand: () => number): Patch[] {
     r: 0.15 + rand() * 0.25,
   }));
 }
-
 
 function mulberry32(seed: number) {
   return () => {
@@ -320,17 +392,15 @@ function buildRocks(W: number, H: number) {
     { x: 0.3, y: 0.86, r: 0.045 },
     { x: 0.5, y: 0.15, r: 0.055 },
   ];
-  return spots.map(
-    (s): Rock => ({
-      x: s.x * W,
-      y: s.y * H,
-      r: s.r * H * POND_SCALE,
-      squash: 0.7 + rand() * 0.15,
-      angle: (rand() - 0.5) * 0.6,
-      lumps: Array.from({ length: 9 }, () => 0.82 + rand() * 0.22),
-      lum: 0.44 + rand() * 0.06,
-    }),
-  );
+  return spots.map((s): Rock => ({
+    x: s.x * W,
+    y: s.y * H,
+    r: s.r * H * POND_SCALE,
+    squash: 0.7 + rand() * 0.15,
+    angle: (rand() - 0.5) * 0.6,
+    lumps: Array.from({ length: 9 }, () => 0.82 + rand() * 0.22),
+    lum: 0.44 + rand() * 0.06,
+  }));
 }
 
 /** Rounded, lumpy stones lit from the top left: dark underside, body, a soft highlight. */
@@ -360,11 +430,27 @@ function drawRocks(ctx: CanvasRenderingContext2D, rocks: Rock[]) {
     ctx.clip(outline);
     ctx.fillStyle = grey(k.lum);
     ctx.beginPath();
-    ctx.ellipse(k.x - k.r * 0.14, k.y - k.r * 0.16 * k.squash, k.r * 0.9, k.r * 0.85 * k.squash, k.angle, 0, Math.PI * 2);
+    ctx.ellipse(
+      k.x - k.r * 0.14,
+      k.y - k.r * 0.16 * k.squash,
+      k.r * 0.9,
+      k.r * 0.85 * k.squash,
+      k.angle,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
     ctx.fillStyle = grey(k.lum + 0.11);
     ctx.beginPath();
-    ctx.ellipse(k.x - k.r * 0.38, k.y - k.r * 0.4 * k.squash, k.r * 0.38, k.r * 0.3 * k.squash, k.angle, 0, Math.PI * 2);
+    ctx.ellipse(
+      k.x - k.r * 0.38,
+      k.y - k.r * 0.4 * k.squash,
+      k.r * 0.38,
+      k.r * 0.3 * k.squash,
+      k.angle,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
     ctx.restore();
   }
@@ -412,7 +498,10 @@ function pullIn(p: Point, W: number, H: number): Point {
 function makePads(W: number, H: number, rand: () => number): Pad[] {
   const pads: Pad[] = [];
   // glow scales the bed's brightness; the lower-left bed sits quieter so it doesn't pull the eye.
-  for (const bed of [{ x: 0.78, y: 0.36, n: 3, glow: 1 }, { x: 0.16, y: 0.74, n: 2, glow: 0.6 }]) {
+  for (const bed of [
+    { x: 0.78, y: 0.36, n: 3, glow: 1 },
+    { x: 0.16, y: 0.74, n: 2, glow: 0.6 },
+  ]) {
     for (let i = 0; i < bed.n; i++) {
       const r = H * POND_SCALE * (0.075 + rand() * 0.04);
       pads.push({
@@ -457,7 +546,11 @@ function makePads(W: number, H: number, rand: () => number): Pad[] {
   // Three anchored flowers in the top left, no pads, fading out with the screen's edge.
   // Their own random stream, so the beds above don't move.
   const frand = mulberry32(11);
-  for (const [ox, oy, size] of [[0, 0, 1], [0.09, 0.07, 0.8], [-0.055, 0.11, 0.7]]) {
+  for (const [ox, oy, size] of [
+    [0, 0, 1],
+    [0.09, 0.07, 0.8],
+    [-0.055, 0.11, 0.7],
+  ]) {
     pads.push({
       x: 0.13 * W + ox * H * POND_SCALE,
       y: 0.18 * H + oy * H * POND_SCALE,
@@ -501,7 +594,13 @@ function makePads(W: number, H: number, rand: () => number): Pad[] {
     { x: 0.91, y: 0.56, n: 3, soft: false },
   ]) {
     for (let i = 0; i < c.n; i++) {
-      add(c.x + (drand() - 0.5) * 0.08, c.y + (drand() - 0.5) * 0.14, 0.022 + drand() * 0.016, "leaf", c.soft);
+      add(
+        c.x + (drand() - 0.5) * 0.08,
+        c.y + (drand() - 0.5) * 0.14,
+        0.022 + drand() * 0.016,
+        "leaf",
+        c.soft
+      );
     }
   }
   add(0.37, 0.12, 0.06, "pad", true);
@@ -538,7 +637,15 @@ function drawPad(ctx: CanvasRenderingContext2D, p: Pad) {
   for (let k = 0; k < 6; k++) {
     const a = p.angle * 0.5 + (k / 6) * Math.PI * 2;
     ctx.beginPath();
-    ctx.ellipse(x + Math.cos(a) * fr * 0.5, y + Math.sin(a) * fr * 0.5, fr * 0.55, fr * 0.24, a, 0, Math.PI * 2);
+    ctx.ellipse(
+      x + Math.cos(a) * fr * 0.5,
+      y + Math.sin(a) * fr * 0.5,
+      fr * 0.55,
+      fr * 0.24,
+      a,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
   }
   ctx.fillStyle = grey(0.78 * p.glow);
@@ -586,10 +693,13 @@ function drawPadDisc(ctx: CanvasRenderingContext2D, p: Pad, x: number, y: number
  * like the cells of an old monochrome screen. Brightness shows only as colour.
  * Level 0 is a switched-off cell: plain page background.
  */
-function buildSprites(S: number, { palette, background }: Scheme) {
+export function buildSprites(S: number, { palette, background }: Scheme) {
   return palette.map((col, k) => {
     const sprite = new Uint32Array(S * S);
-    if (k === 0) return sprite.fill(((255 << 24) | (background[2] << 16) | (background[1] << 8) | background[0]) >>> 0);
+    if (k === 0)
+      return sprite.fill(
+        ((255 << 24) | (background[2] << 16) | (background[1] << 8) | background[0]) >>> 0
+      );
     const gapCol = col.map((c, i) => background[i] + (c - background[i]) * 0.12);
     const half = S * 0.45; // a gap of 0.1 cell around each square
     const SS = 4;
@@ -643,7 +753,12 @@ function makeFish(W: number, H: number, rand: () => number, variety: Variety): F
     fear: 0,
     fleeAngle: 0,
     target: null,
-    patches: variety === "showa" ? SHOWA : variety === "tancho" ? (speckles(rand), TANCHO) : (speckles(rand), []), // still draw the speckles, so the random stream is unchanged
+    patches:
+      variety === "showa"
+        ? SHOWA
+        : variety === "tancho"
+          ? (speckles(rand), TANCHO)
+          : (speckles(rand), []), // still draw the speckles, so the random stream is unchanged
     variety,
   };
 }
@@ -663,7 +778,7 @@ function ribbon(
   phase: number,
   amp: number,
   paint: (alpha: number) => string,
-  veil = false,
+  veil = false
 ) {
   const SEGS = 12;
   const mid: Point[] = [{ x, y }];
@@ -673,7 +788,10 @@ function ribbon(
     const t = j / SEGS;
     a = angle + Math.sin(phase - t * 2.4) * amp * t;
     const prev = mid[j - 1];
-    mid.push({ x: prev.x + Math.cos(a) * (length / SEGS), y: prev.y + Math.sin(a) * (length / SEGS) });
+    mid.push({
+      x: prev.x + Math.cos(a) * (length / SEGS),
+      y: prev.y + Math.sin(a) * (length / SEGS),
+    });
     dirs.push(a);
   }
   const left: Point[] = [];
@@ -712,11 +830,16 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
   // Brightness in red/green, koi colour tag in blue (see KOI_WHITE).
   const ogon = f.variety === "ogon";
   const kind = ogon ? KOI_GOLD : KOI_WHITE;
-  const shade = (l: number, a = 1, tag = kind) => { const v = Math.round(Math.max(0, Math.min(1, l)) * 255); return `rgba(${v},${v},${tag},${a})`; };
+  const shade = (l: number, a = 1, tag = kind) => {
+    const v = Math.round(Math.max(0, Math.min(1, l)) * 255);
+    return `rgba(${v},${v},${tag},${a})`;
+  };
   const s = f.spine;
   const n = s.length;
   const dirAt = (i: number) =>
-    i === 0 ? Math.atan2(s[0].y - s[1].y, s[0].x - s[1].x) : Math.atan2(s[i - 1].y - s[i].y, s[i - 1].x - s[i].x);
+    i === 0
+      ? Math.atan2(s[0].y - s[1].y, s[0].x - s[1].x)
+      : Math.atan2(s[i - 1].y - s[i].y, s[i - 1].x - s[i].x);
 
   const tail = s[n - 1];
   const ta = dirAt(n - 1) + Math.PI;
@@ -727,9 +850,30 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
   // ripples a beat late, softly split into two lobes towards the end.
   const tailTone = (ogon ? 0.85 : 0.95) * tone;
   const tailDir = ta + swing * 0.35;
-  ribbon(ctx, tail.x, tail.y, tailDir, tl * 0.95, f.width * 0.6, f.phase - 0.9, 0.5, (a) => shade(tailTone, a), true);
+  ribbon(
+    ctx,
+    tail.x,
+    tail.y,
+    tailDir,
+    tl * 0.95,
+    f.width * 0.6,
+    f.phase - 0.9,
+    0.5,
+    (a) => shade(tailTone, a),
+    true
+  );
   for (const side of [-1, 1]) {
-    ribbon(ctx, tail.x, tail.y, tailDir + side * 0.16, tl * 1.1, f.width * 0.35, f.phase - 1.1 - side * 0.15, 0.55, (a) => shade(tailTone, a * 0.9));
+    ribbon(
+      ctx,
+      tail.x,
+      tail.y,
+      tailDir + side * 0.16,
+      tl * 1.1,
+      f.width * 0.35,
+      f.phase - 1.1 - side * 0.15,
+      0.55,
+      (a) => shade(tailTone, a * 0.9)
+    );
   }
 
   // Pectoral and pelvic fins, sweeping back as they paddle.
@@ -737,7 +881,10 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
   const finScale = ogon ? 1.25 : 1;
   // The ogon's long fins are a shade greyer than its body, so they read as fins, not more fish.
   const finTone = ogon ? 0.72 : 0.95;
-  for (const [idx, size] of [[3, 1.05 * finScale], [8, 0.6 * finScale]] as const) {
+  for (const [idx, size] of [
+    [3, 1.05 * finScale],
+    [8, 0.6 * finScale],
+  ] as const) {
     const a = dirAt(idx);
     for (const side of [-1, 1]) {
       const fa = a + side * (2.45 + flap * side);
@@ -746,7 +893,17 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
         // Long, trailing fins that ripple out behind the paddle stroke.
         const rx = s[idx].x + Math.cos(fa) * f.width * 0.55;
         const ry = s[idx].y + Math.sin(fa) * f.width * 0.55;
-        ribbon(ctx, rx, ry, fa - side * 0.25, f.width * size * 2.3, f.width * size * 0.55, f.phase * 0.7 + side, 0.4 * side, (al) => shade(0.85 * tone, al));
+        ribbon(
+          ctx,
+          rx,
+          ry,
+          fa - side * 0.25,
+          f.width * size * 2.3,
+          f.width * size * 0.55,
+          f.phase * 0.7 + side,
+          0.4 * side,
+          (al) => shade(0.85 * tone, al)
+        );
         continue;
       }
       ctx.beginPath();
@@ -757,14 +914,22 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
         f.width * size * (ogon ? 0.5 : 0.42),
         fa,
         0,
-        Math.PI * 2,
+        Math.PI * 2
       );
       ctx.fill();
       if (!ogon && idx === 3) {
         // Showa's black fin bases (motoguro).
         ctx.fillStyle = shade(KOI_LUM[2], 0.8, KOI_SUMI);
         ctx.beginPath();
-        ctx.ellipse(s[idx].x + Math.cos(fa) * f.width * 0.8, s[idx].y + Math.sin(fa) * f.width * 0.8, f.width * size * 0.45, f.width * size * 0.3, fa, 0, Math.PI * 2);
+        ctx.ellipse(
+          s[idx].x + Math.cos(fa) * f.width * 0.8,
+          s[idx].y + Math.sin(fa) * f.width * 0.8,
+          f.width * size * 0.45,
+          f.width * size * 0.3,
+          fa,
+          0,
+          Math.PI * 2
+        );
         ctx.fill();
       }
     }
@@ -780,7 +945,10 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
     right.push({ x: s[i].x - Math.cos(a) * w, y: s[i].y - Math.sin(a) * w });
   }
   const ha = dirAt(0);
-  const nose = { x: s[0].x + Math.cos(ha) * f.width * 0.75, y: s[0].y + Math.sin(ha) * f.width * 0.75 };
+  const nose = {
+    x: s[0].x + Math.cos(ha) * f.width * 0.75,
+    y: s[0].y + Math.sin(ha) * f.width * 0.75,
+  };
   const pts = [nose, ...left, ...right.reverse()];
   const body = new Path2D();
   const mid = (p: Point, q: Point) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
@@ -818,7 +986,15 @@ function drawFish(ctx: CanvasRenderingContext2D, f: Fish) {
     const a = dirAt(i) + Math.PI / 2;
     const w = f.width * bodyWidth(p.at);
     ctx.beginPath();
-    ctx.ellipse(s[i].x + Math.cos(a) * w * p.side, s[i].y + Math.sin(a) * w * p.side, f.width * p.r * 0.65, f.width * p.r * 0.45, dirAt(i) + p.side * 2, 0, Math.PI * 2);
+    ctx.ellipse(
+      s[i].x + Math.cos(a) * w * p.side,
+      s[i].y + Math.sin(a) * w * p.side,
+      f.width * p.r * 0.65,
+      f.width * p.r * 0.45,
+      dirAt(i) + p.side * 2,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
   }
   ctx.restore();
@@ -830,7 +1006,12 @@ function alongPath(path: Point[], s: number) {
     const a = path[k - 1];
     const b = path[k];
     const d = Math.hypot(b.x - a.x, b.y - a.y);
-    if (d > 0 && s <= d) return { x: a.x + ((b.x - a.x) / d) * s, y: a.y + ((b.y - a.y) / d) * s, dir: Math.atan2(a.y - b.y, a.x - b.x) };
+    if (d > 0 && s <= d)
+      return {
+        x: a.x + ((b.x - a.x) / d) * s,
+        y: a.y + ((b.y - a.y) / d) * s,
+        dir: Math.atan2(a.y - b.y, a.x - b.x),
+      };
     s -= d;
   }
   return null;
@@ -955,7 +1136,10 @@ export default function Pond() {
       floor = buildFloor(W, H);
       // Rocks never move, so they're drawn once per resize.
       rctx.clearRect(0, 0, W, H);
-      drawRocks(rctx, buildRocks(W, H).map((k) => (POND_ROUND ? { ...k, ...pullIn(k, W, H) } : k)));
+      drawRocks(
+        rctx,
+        buildRocks(W, H).map((k) => (POND_ROUND ? { ...k, ...pullIn(k, W, H) } : k))
+      );
       rockPx = rctx.getImageData(0, 0, W, H).data;
       image = bctx.createImageData(W, H);
       lastSprite = -Infinity;
@@ -987,24 +1171,39 @@ export default function Pond() {
       cph = new Float32Array(gw * gh * 4).map(() => crand() * Math.PI * 2);
 
       for (const f of fish) {
-        for (const p of [...f.path, ...f.spine, f.goal]) { p.x *= sx; p.y *= sy; }
+        for (const p of [...f.path, ...f.spine, f.goal]) {
+          p.x *= sx;
+          p.y *= sy;
+        }
       }
       const count = 2;
       fish = fish.slice(0, count);
-      for (let k = fish.length; k < count; k++) fish.push(makeFish(W, H, rand, k === 0 ? "showa" : "tancho")); // was "ogon", the orange-gold koi
+      for (let k = fish.length; k < count; k++)
+        fish.push(makeFish(W, H, rand, k === 0 ? "showa" : "tancho")); // was "ogon", the orange-gold koi
       if (leaves.length === 0) leaves = makeLeaves(W, H, rand);
-      else for (const l of leaves) { l.x *= sx; l.y *= sy; }
+      else
+        for (const l of leaves) {
+          l.x *= sx;
+          l.y *= sy;
+        }
       if (pads.length === 0) {
         pads = makePads(W, H, rand);
         if (POND_ROUND) for (const p of pads) Object.assign(p, pullIn(p, W, H));
-      }
-      else for (const p of pads) { p.x *= sx; p.y *= sy; }
+      } else
+        for (const p of pads) {
+          p.x *= sx;
+          p.y *= sy;
+        }
     };
 
     const disturb = (cx: number, cy: number, radius: number, amount: number) => {
       const r = Math.ceil(radius);
       for (let y = Math.max(1, Math.floor(cy) - r); y <= Math.min(H - 2, Math.floor(cy) + r); y++) {
-        for (let x = Math.max(1, Math.floor(cx) - r); x <= Math.min(W - 2, Math.floor(cx) + r); x++) {
+        for (
+          let x = Math.max(1, Math.floor(cx) - r);
+          x <= Math.min(W - 2, Math.floor(cx) + r);
+          x++
+        ) {
           const d = Math.hypot(x - cx, y - cy) / radius;
           if (d < 1) cur[y * W + x] += amount * (0.5 + 0.5 * Math.cos(d * Math.PI));
         }
@@ -1028,13 +1227,17 @@ export default function Pond() {
     // of the fish passes through the same water the head did, the way a real fish swims.
     const moveHead = (f: Fish, x: number, y: number) => {
       const path = f.path;
-      if (Math.hypot(path[0].x - path[1].x, path[0].y - path[1].y) >= f.length * 0.02) path.unshift({ x, y });
+      if (Math.hypot(path[0].x - path[1].x, path[0].y - path[1].y) >= f.length * 0.02)
+        path.unshift({ x, y });
       else path[0] = { x, y };
       // Forget the trail beyond the tail.
       let total = 0;
       for (let k = 1; k < path.length; k++) {
         total += Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
-        if (total > f.length * 1.3 && k > 2) { path.length = k + 1; break; }
+        if (total > f.length * 1.3 && k > 2) {
+          path.length = k + 1;
+          break;
+        }
       }
     };
 
@@ -1052,7 +1255,10 @@ export default function Pond() {
           const d = Math.hypot(next.x - prevPt.x, next.y - prevPt.y);
           if (d >= need && d > 0) {
             const t = need / d;
-            prevPt = { x: prevPt.x + (next.x - prevPt.x) * t, y: prevPt.y + (next.y - prevPt.y) * t };
+            prevPt = {
+              x: prevPt.x + (next.x - prevPt.x) * t,
+              y: prevPt.y + (next.y - prevPt.y) * t,
+            };
             line.push(prevPt);
             need = spacing;
           } else {
@@ -1062,7 +1268,10 @@ export default function Pond() {
           }
         } else {
           // Trail ran out (just spawned or just dropped): carry straight on behind.
-          const a = line[line.length - 2] ?? { x: prevPt.x + Math.cos(f.heading), y: prevPt.y + Math.sin(f.heading) };
+          const a = line[line.length - 2] ?? {
+            x: prevPt.x + Math.cos(f.heading),
+            y: prevPt.y + Math.sin(f.heading),
+          };
           const b = line[line.length - 1];
           const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
           prevPt = { x: b.x + ((b.x - a.x) / d) * need, y: b.y + ((b.y - a.y) / d) * need };
@@ -1093,7 +1302,10 @@ export default function Pond() {
         const max = 0.19;
         if (Math.abs(bend) > max) {
           const na = prevA + Math.sign(bend) * max;
-          line[i] = { x: line[i - 1].x + Math.cos(na) * spacing, y: line[i - 1].y + Math.sin(na) * spacing };
+          line[i] = {
+            x: line[i - 1].x + Math.cos(na) * spacing,
+            y: line[i - 1].y + Math.sin(na) * spacing,
+          };
         }
       }
       f.spine = line.map((p, i) => {
@@ -1104,7 +1316,8 @@ export default function Pond() {
         const nx = -(b.y - a.y) / d;
         const ny = (b.x - a.x) / d;
         const ramp = Math.min(1, Math.max(0, (t - 0.15) / 0.85));
-        const amp = f.length * (0.007 + 0.048 * Math.pow(ramp * ramp * (3 - 2 * ramp), 1.5)) * f.swim;
+        const amp =
+          f.length * (0.007 + 0.048 * Math.pow(ramp * ramp * (3 - 2 * ramp), 1.5)) * f.swim;
         const off = amp * Math.sin(f.beat - 4.6 * t); // under one wave along the body: a tail sweep, not a slither
         return { x: p.x + nx * off, y: p.y + ny * off };
       });
@@ -1112,8 +1325,14 @@ export default function Pond() {
     };
 
     const translateFish = (f: Fish, dx: number, dy: number) => {
-      for (const q of f.path) { q.x += dx; q.y += dy; }
-      for (const q of f.spine) { q.x += dx; q.y += dy; }
+      for (const q of f.path) {
+        q.x += dx;
+        q.y += dy;
+      }
+      for (const q of f.spine) {
+        q.x += dx;
+        q.y += dy;
+      }
     };
 
     // Keep a whole fish inside the pond by sliding it, never by moving its head alone (that pivots the body).
@@ -1217,9 +1436,9 @@ export default function Pond() {
             f.heading = angleDiff(0, f.heading + Math.max(-dt * 4, Math.min(dt * 4, swing)));
           }
           f.turn = 0;
-          f.speed = Math.min(f.length * 3, dist * 0.2 / dt);
+          f.speed = Math.min(f.length * 3, (dist * 0.2) / dt);
           f.swim = 0.3 + 0.7 * Math.min(1, f.speed / (f.cruise * 1.2));
-          f.beat += dt * Math.PI * 2 * (0.9 + 1.6 * f.speed / f.length);
+          f.beat += dt * Math.PI * 2 * (0.9 + (1.6 * f.speed) / f.length);
           moveHead(f, head.x + ddx * 0.2, head.y + ddy * 0.2);
           layBody(f);
           continue;
@@ -1250,7 +1469,11 @@ export default function Pond() {
           f.goalUntil = simTime + 4;
           f.target = null;
         }
-        if (chase === Infinity && (simTime > f.goalUntil || Math.hypot(f.goal.x - head.x, f.goal.y - head.y) < f.length * 0.3)) {
+        if (
+          chase === Infinity &&
+          (simTime > f.goalUntil ||
+            Math.hypot(f.goal.x - head.x, f.goal.y - head.y) < f.length * 0.3)
+        ) {
           if (POND_ROUND) {
             // Somewhere well inside the water, across the pond from where it is now, so it makes
             // long sweeps round it.
@@ -1258,7 +1481,10 @@ export default function Pond() {
             let goal = { x: W / 2, y: H / 2 };
             for (let tries = 0; tries < 12; tries++) {
               const r = 0.15 + rand() * 0.85;
-              const g = { x: W / 2 + Math.cos(a) * r * W * 0.4, y: H / 2 + Math.sin(a) * r * H * 0.4 };
+              const g = {
+                x: W / 2 + Math.cos(a) * r * W * 0.4,
+                y: H / 2 + Math.sin(a) * r * H * 0.4,
+              };
               if (pondEdge(g.x, g.y, W, H).d < -0.3 * H) {
                 goal = g;
                 break;
@@ -1268,7 +1494,10 @@ export default function Pond() {
           } else {
             // Goals sit towards the far side, so the fish make long runs along the wide pond.
             const side = head.x < W / 2 ? 1 : -1;
-            f.goal = { x: W / 2 + side * W * (0.12 + rand() * 0.18), y: H * (0.36 + rand() * 0.28) };
+            f.goal = {
+              x: W / 2 + side * W * (0.12 + rand() * 0.18),
+              y: H * (0.36 + rand() * 0.28),
+            };
           }
           f.goalUntil = simTime + 4 + rand() * 5;
         }
@@ -1294,14 +1523,18 @@ export default function Pond() {
           const cx = W / 2 - head.x;
           const cy = H / 2 - head.y;
           const cd = Math.hypot(cx, cy) || 1;
-          const pull = Math.min(3, 0.8 + out / (f.length * 0.25)) * (1 + f.fear * 5) * (feeding ? 0.3 : 1); // even a bolting fish turns away from the edge
+          const pull =
+            Math.min(3, 0.8 + out / (f.length * 0.25)) * (1 + f.fear * 5) * (feeding ? 0.3 : 1); // even a bolting fish turns away from the edge
           bx += (cx / cd) * pull;
           by += (cy / cd) * pull;
         }
 
         // Look ahead for other fish and steer away early; the closer they are, the stronger.
         const reach = f.length * 0.7;
-        const probe = { x: head.x + Math.cos(f.heading) * reach, y: head.y + Math.sin(f.heading) * reach };
+        const probe = {
+          x: head.x + Math.cos(f.heading) * reach,
+          y: head.y + Math.sin(f.heading) * reach,
+        };
         let ax = 0;
         let ay = 0;
         let crowd = 0;
@@ -1387,19 +1620,27 @@ export default function Pond() {
         // Cruise with a slow ebb and flow, ease off into turns and near other fish, bolt when scared.
         const ebb = 1 + 0.15 * Math.sin(0.37 * simTime + 23 * f.seed);
         const goalSpeed =
-          f.cruise * calm * ebb * (1 - 0.35 * Math.min(Math.abs(err), 1)) * (1 - 0.4 * urgency) + f.fear * f.length * 0.75;
+          f.cruise * calm * ebb * (1 - 0.35 * Math.min(Math.abs(err), 1)) * (1 - 0.4 * urgency) +
+          f.fear * f.length * 0.75;
         // Food: well over cruising speed on the way, then slow right down to nibble.
         const target = feeding
-          ? f.cruise * Math.max(0.35, Math.min(2.4, (2.2 * chase) / f.length)) * (1 - 0.45 * Math.min(Math.abs(err), 1))
+          ? f.cruise *
+            Math.max(0.35, Math.min(2.4, (2.2 * chase) / f.length)) *
+            (1 - 0.45 * Math.min(Math.abs(err), 1))
           : goalSpeed;
-        f.speed += (target - f.speed) * (1 - Math.exp(-dt * (f.fear > 0.15 ? 2.5 : feeding ? 4 : 1.1)));
+        f.speed +=
+          (target - f.speed) * (1 - Math.exp(-dt * (f.fear > 0.15 ? 2.5 : feeding ? 4 : 1.1)));
         f.fear *= Math.exp(-dt * 1.1);
 
         // Tail beats faster the faster it swims; the wave is strongest when it's working hard.
         f.swim = 0.3 + 0.7 * Math.min(1, f.speed / (f.cruise * 1.2));
-        f.beat += dt * Math.PI * 2 * (0.9 + 1.6 * f.speed / f.length);
+        f.beat += dt * Math.PI * 2 * (0.9 + (1.6 * f.speed) / f.length);
 
-        moveHead(f, head.x + Math.cos(f.heading) * f.speed * dt, head.y + Math.sin(f.heading) * f.speed * dt);
+        moveHead(
+          f,
+          head.x + Math.cos(f.heading) * f.speed * dt,
+          head.y + Math.sin(f.heading) * f.speed * dt
+        );
         layBody(f);
         shiftInside(f);
       }
@@ -1441,7 +1682,6 @@ export default function Pond() {
       }
     };
 
-
     const render = (time: number) => {
       if (!image) return;
       const t = (time / 1000) * (reduceMotion ? 0.25 : 1);
@@ -1466,8 +1706,20 @@ export default function Pond() {
       for (let cy = 0; cy < gh; cy++) {
         for (let cx = 0; cx < gw; cx++) {
           const k = cy * gw + cx;
-          cpx[k] = (cx - 1 + 0.5 + 0.34 * Math.sin(t * 0.3 + cph[k * 4]) + 0.07 * Math.sin(t * 0.8 + cph[k * 4 + 1])) * cell;
-          cpy[k] = (cy - 1 + 0.5 + 0.34 * Math.cos(t * 0.26 + cph[k * 4 + 2]) + 0.07 * Math.cos(t * 0.7 + cph[k * 4 + 3])) * cell;
+          cpx[k] =
+            (cx -
+              1 +
+              0.5 +
+              0.34 * Math.sin(t * 0.3 + cph[k * 4]) +
+              0.07 * Math.sin(t * 0.8 + cph[k * 4 + 1])) *
+            cell;
+          cpy[k] =
+            (cy -
+              1 +
+              0.5 +
+              0.34 * Math.cos(t * 0.26 + cph[k * 4 + 2]) +
+              0.07 * Math.cos(t * 0.7 + cph[k * 4 + 3])) *
+            cell;
         }
       }
 
@@ -1505,7 +1757,10 @@ export default function Pond() {
               const ddx = cpx[k] - wx;
               const ddy = cpy[k] - wy;
               const d = ddx * ddx + ddy * ddy;
-              if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+              if (d < f1) {
+                f2 = f1;
+                f1 = d;
+              } else if (d < f2) f2 = d;
             }
           }
           const e = (Math.sqrt(f2) - Math.sqrt(f1)) / lineWidth;
@@ -1561,13 +1816,26 @@ export default function Pond() {
               // glints). Sampling the fish canvas a few cells out in eight directions gives both how
               // deep inside the body this pixel is and which way its surface faces: more fish to the
               // lower right means this pixel is on the upper-left flank, turned towards the light.
-              let inside = 0, samples = 0, nx = 0, ny = 0;
+              let inside = 0,
+                samples = 0,
+                nx = 0,
+                ny = 0;
               for (let r = 1; r <= 3; r++) {
                 for (const [ox2, oy2] of KOI_DIRS) {
-                  const sx2 = qx + ox2 * r, sy2 = qy + oy2 * r;
+                  const sx2 = qx + ox2 * r,
+                    sy2 = qy + oy2 * r;
                   samples++;
-                  const hit = sx2 >= 0 && sy2 >= 0 && sx2 < W && sy2 < H && fishPx[(sy2 * W + sx2) * 4 + 3] > 140;
-                  if (hit) inside++; else { nx += ox2; ny += oy2; }
+                  const hit =
+                    sx2 >= 0 &&
+                    sy2 >= 0 &&
+                    sx2 < W &&
+                    sy2 < H &&
+                    fishPx[(sy2 * W + sx2) * 4 + 3] > 140;
+                  if (hit) inside++;
+                  else {
+                    nx += ox2;
+                    ny += oy2;
+                  }
                 }
               }
               const depth = inside / samples; // 1 deep in the body, lower towards the rim
@@ -1604,10 +1872,16 @@ export default function Pond() {
           const n = BAYER[(y & 3) * 4 + (x & 3)];
           let k = on <= n ? 0 : Math.max(0, Math.min(last, Math.floor(L * last + n)));
           if (k > 0 && koiKind >= 0 && koiEdge * 0.85 > n) {
-            k = Math.max(1, Math.min(last, Math.floor(L * (scheme.light ? 0.45 : 0.75) * last + n)));
+            k = Math.max(
+              1,
+              Math.min(last, Math.floor(L * (scheme.light ? 0.45 : 0.75) * last + n))
+            );
           } else if (k > 0 && koiKind >= 0) {
             // Gentler dither than the water, so the shading reads as form rather than speckle.
-            const step = Math.max(0, Math.min(KOI_STEPS - 1, Math.floor(koiT * (KOI_STEPS - 1) + 0.5 + (n - 0.5) * 0.5)));
+            const step = Math.max(
+              0,
+              Math.min(KOI_STEPS - 1, Math.floor(koiT * (KOI_STEPS - 1) + 0.5 + (n - 0.5) * 0.5))
+            );
             k = LEVELS + koiKind * KOI_STEPS + step;
           }
           levels[i] = k;
@@ -1642,13 +1916,21 @@ export default function Pond() {
     // --- Pointer ---
     const toSim = (e: PointerEvent): Point => {
       const rect = canvas.getBoundingClientRect();
-      return { x: ((e.clientX - rect.left) / rect.width) * W, y: ((e.clientY - rect.top) / rect.height) * H };
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * W,
+        y: ((e.clientY - rect.top) / rect.height) * H,
+      };
     };
     let lastMove: Point | null = null;
     let drag: { fish: Fish; to: Point; start: Point; moved: boolean; offset: Point } | null = null;
 
     const fishAt = (p: Point) =>
-      fish.find((f) => f.spine.some((s, i) => Math.hypot(s.x - p.x, s.y - p.y) < f.width * bodyWidth(i / (SEGMENTS - 1)) + 4 * K));
+      fish.find((f) =>
+        f.spine.some(
+          (s, i) =>
+            Math.hypot(s.x - p.x, s.y - p.y) < f.width * bodyWidth(i / (SEGMENTS - 1)) + 4 * K
+        )
+      );
 
     const onDown = (e: PointerEvent) => {
       const p = toSim(e);
@@ -1656,7 +1938,13 @@ export default function Pond() {
       // Grab a fish. Whether it gets dragged or just tapped is decided on release.
       const f = fishAt(p);
       if (f) {
-        drag = { fish: f, to: p, start: p, moved: false, offset: { x: f.path[0].x - p.x, y: f.path[0].y - p.y } };
+        drag = {
+          fish: f,
+          to: p,
+          start: p,
+          moved: false,
+          offset: { x: f.path[0].x - p.x, y: f.path[0].y - p.y },
+        };
         f.target = null;
         f.fear = 0;
         canvas.setPointerCapture(e.pointerId);
@@ -1672,7 +1960,11 @@ export default function Pond() {
       if (POND_ROUND) {
         // Slide it in towards the middle until it's comfortably inside the water.
         let k = 1;
-        while (k > 0 && pondEdge(W / 2 + (p.x - W / 2) * k, H / 2 + (p.y - H / 2) * k, W, H).d > -0.28 * H) k -= 0.05;
+        while (
+          k > 0 &&
+          pondEdge(W / 2 + (p.x - W / 2) * k, H / 2 + (p.y - H / 2) * k, W, H).d > -0.28 * H
+        )
+          k -= 0.05;
         k = Math.max(0, k);
         fx = W / 2 + (p.x - W / 2) * k;
         fy = H / 2 + (p.y - H / 2) * k;
@@ -1696,7 +1988,8 @@ export default function Pond() {
         // A tap: the fish darts away.
         const head = f.spine[0];
         // Dart away from the tap, but lean towards open water rather than into the edge.
-        const away = Math.atan2(head.y - drag.start.y, head.x - drag.start.x) + (rand() - 0.5) * 0.8;
+        const away =
+          Math.atan2(head.y - drag.start.y, head.x - drag.start.x) + (rand() - 0.5) * 0.8;
         const toCentre = Math.atan2(H / 2 - head.y, W / 2 - head.x);
         const edgeness = Math.max(Math.abs(head.x / W - 0.5) * 2, Math.abs(head.y / H - 0.5) * 2);
         const flee = away + angleDiff(away, toCentre) * Math.min(0.8, edgeness * edgeness);
@@ -1781,11 +2074,15 @@ export default function Pond() {
     resize();
     render(0);
 
-    const ro = new ResizeObserver(() => { resize(); render(performance.now()); });
+    const ro = new ResizeObserver(() => {
+      resize();
+      render(performance.now());
+    });
     ro.observe(wrap);
     const io = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
-      if (visible) start(); else stop();
+      if (visible) start();
+      else stop();
     });
     io.observe(wrap);
     // Repaint in the other palette when the site theme is switched.

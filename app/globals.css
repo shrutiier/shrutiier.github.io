@@ -105,7 +105,8 @@ body {
    Desktop keeps a fixed 565px column (525px of text, 605px between the guide lines) however wide the window gets;
    below 992px it becomes 80% of the viewport, and below 480px 95%. */
 :root {
-  --column-max: 565px;
+  /* --column-max: 565px; */
+  --column-max: 505px; /* 465px of content (was 525px) */
 }
 
 .page-column {
@@ -119,7 +120,10 @@ body {
 @media (max-width: 991px) {
   .page-column {
     width: 80%;
-    max-width: none;
+    /* max-width: none; — this let the column grow past its desktop width on mid-size screens */
+    /* It may shrink, never grow past the desktop width. The cap includes the padding, which is
+       10px a side here instead of 20px, so take 20px off to keep the same 525px of content. */
+    max-width: calc(var(--column-max) - 20px);
     padding-inline: 10px;
   }
 }

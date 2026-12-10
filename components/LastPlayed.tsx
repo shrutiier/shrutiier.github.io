@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Music } from "lucide-react";
+import Vinyl from "./Vinyl";
 import { FALLBACK_TRACK, LASTFM_API_KEY, LASTFM_USER } from "@/utils/siteConfig";
 
 type Track = {
@@ -103,18 +104,25 @@ export default function LastPlayed() {
   const full = track.artist ? `${track.title} — ${track.artist}` : track.title;
 
   return (
-    <a
-      href={track.url}
-      target="_blank"
-      rel="noreferrer"
-      title={full}
-      aria-label={`last played: ${full}`}
-      className="group inline-flex items-center gap-2 text-[14px] text-accent-muted hover:text-accent transition-colors max-w-full"
-    >
-      {/* Pinned to the resting tint so the note holds steady while the text
-          lifts to the accent on hover. */}
-      <Music className="w-3.5 h-3.5 shrink-0 text-accent-muted" aria-hidden="true" />
-      <span className="truncate">last played · {track.title}</span>
-    </a>
+    <div className="flex flex-col items-start gap-3">
+      {/* The record player: click it to hear a preview of the track. */}
+      <Vinyl title={track.title} artist={track.artist} />
+      {/* Under the player: the song, linking to it on Last.fm. */}
+      <a
+        href={track.url}
+        target="_blank"
+        rel="noreferrer"
+        title={full}
+        aria-label={`last played: ${full}`}
+        className="group inline-flex items-center gap-2 text-[14px] text-foreground hover:text-accent-muted transition-colors max-w-full" // as the project titles (was text-accent-muted, hover:text-accent)
+      >
+        {/* The note takes the link's colour now, so it changes with the text on hover.
+          (It used to be pinned to the green tint.) */}
+        {/* <Music className="w-3.5 h-3.5 shrink-0 text-accent-muted" aria-hidden="true" /> */}
+        <Music className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        {/* <span className="truncate">last played · {track.title}</span> — the section's title says "last played" now */}
+        <span className="truncate">{track.title}</span>
+      </a>
+    </div>
   );
 }

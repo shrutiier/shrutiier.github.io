@@ -47,8 +47,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     // Crossfade where the browser supports view transitions; switch instantly otherwise,
     // and for anyone who has asked for reduced motion.
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || typeof document.startViewTransition !== "function") swap();
-    else document.startViewTransition(swap);
+    // A hidden tab can't run the crossfade, so it switches instantly too.
+    if (reduced || document.hidden || typeof document.startViewTransition !== "function") swap();
+    // The browser can still abort the crossfade (e.g. the tab is hidden mid-way); the theme has
+    // switched anyway, so the rejection is harmless — catch it instead of logging an error.
+    else document.startViewTransition(swap).ready.catch(() => {});
   };
 
   return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
