@@ -203,7 +203,9 @@ type Pad = { x: number; y: number; vx: number; vy: number; angle: number; spin: 
 // Golden Ogon: orange-gold all over, no markings, with long flowing fins.
 // The dark pond only has greens, so white reads as the brightest, gold and red as mid tones
 // and sumi as the deepest.
-type Variety = "showa" | "ogon";
+// Tancho: all white with a single round red spot on its head (from the room, room-homepage branch).
+type Variety = "showa" | "ogon" | "tancho";
+const TANCHO: Patch[] = [{ at: 0.1, side: 0, r: 0.8, kind: 1 }];
 
 // On the white body: red first, then sumi over it, as it lies on the real fish.
 const SHOWA: Patch[] = [
@@ -641,7 +643,7 @@ function makeFish(W: number, H: number, rand: () => number, variety: Variety): F
     fear: 0,
     fleeAngle: 0,
     target: null,
-    patches: variety === "showa" ? SHOWA : (speckles(rand), []), // still draw the speckles, so the random stream is unchanged
+    patches: variety === "showa" ? SHOWA : variety === "tancho" ? (speckles(rand), TANCHO) : (speckles(rand), []), // still draw the speckles, so the random stream is unchanged
     variety,
   };
 }
@@ -989,7 +991,7 @@ export default function Pond() {
       }
       const count = 2;
       fish = fish.slice(0, count);
-      for (let k = fish.length; k < count; k++) fish.push(makeFish(W, H, rand, k === 0 ? "showa" : "ogon"));
+      for (let k = fish.length; k < count; k++) fish.push(makeFish(W, H, rand, k === 0 ? "showa" : "tancho")); // was "ogon", the orange-gold koi
       if (leaves.length === 0) leaves = makeLeaves(W, H, rand);
       else for (const l of leaves) { l.x *= sx; l.y *= sy; }
       if (pads.length === 0) {
