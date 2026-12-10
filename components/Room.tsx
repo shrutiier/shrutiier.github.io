@@ -46,13 +46,26 @@ const STOPS: [number, RGB][] = [
 // [0, [4, 9, 8]], [0.25, [18, 34, 31]], [0.5, [44, 78, 70]], [0.75, [104, 146, 130]], [1, [204, 230, 216]]
 // Now a clear aqua, bluer than the old teal, so it stands apart from the sage furniture.
 // (Then a deeper aqua: [0, [3, 8, 11]], [0.25, [12, 34, 46]], [0.5, [24, 84, 110]], [0.75, [70, 162, 196]], [1, [184, 232, 250]].)
-// Now lighter and airier.
+// (Then lighter and airier: [0, [4, 10, 13]], [0.25, [20, 52, 66]], [0.5, [50, 128, 158]], [0.75, [120, 204, 228]], [1, [214, 244, 255]].)
+// Now a vivid turquoise, after the night inspo.
 const WATER_STOPS: [number, RGB][] = [
-  [0, [4, 10, 13]],
-  [0.25, [20, 52, 66]],
-  [0.5, [50, 128, 158]],
-  [0.75, [120, 204, 228]],
-  [1, [214, 244, 255]],
+  // (First [0, [2, 12, 20]], [0.25, [6, 64, 96]], [0.5, [14, 146, 184]], [0.75, [70, 214, 236]], [1, [196, 250, 255]]: too royal blue.)
+  // (Then a turquoise, after the night inspo: [0, [2, 13, 16]], [0.25, [4, 70, 82]], [0.5, [10, 156, 164]], [0.75, [64, 222, 216]], [1, [196, 255, 246]]: dull.)
+  // Back to the site's clear aqua:
+  // (the site's aqua, before the painting palette: [0, [4, 10, 13]], [0.25, [20, 52, 66]], [0.5, [50, 128, 158]], [0.75, [120, 204, 228]], [1, [214, 244, 255]])
+  // Now a luminous jade aqua, the painting's brightest note.
+  // (the jade, before image 5: [0, [3, 12, 14]], [0.25, [12, 64, 72]], [0.5, [34, 146, 150]], [0.75, [110, 218, 206]], [1, [226, 255, 244]])
+  // Now image 5's emerald green.
+  // (first try: [0, [3, 14, 7]], [0.25, [12, 48, 26]], [0.5, [36, 104, 58]], [0.75, [120, 184, 120]], [1, [236, 255, 226]]: too dark)
+  // (image 5's emerald: [0, [5, 18, 10]], [0.25, [22, 64, 40]], [0.5, [68, 118, 80]], [0.75, [150, 200, 148]], [1, [244, 255, 232]])
+  // Now a muted slate blue with pale icy glints, after the Figma frame.
+  // (first: [0, [6, 11, 20]], [0.25, [18, 36, 58]], [0.5, [44, 80, 120]], [0.75, [112, 152, 194]], [1, [222, 238, 252]]; dimmed a bit)
+  // (then: [0, [5, 9, 17]], [0.25, [15, 30, 48]], [0.5, [36, 66, 100]], [0.75, [92, 128, 166]], [1, [204, 222, 240]]; dimmed again)
+  [0, [4, 8, 14]],
+  [0.25, [12, 25, 40]],
+  [0.5, [30, 55, 84]],
+  [0.75, [76, 108, 142]],
+  [1, [184, 204, 224]],
 ];
 const ramp = (stops: [number, RGB][]) =>
   Array.from({ length: LEVELS }, (_, k) => {
@@ -128,7 +141,9 @@ const LIGHT_WALL = 0.5; // how much ink light mode gives the walls, against the 
 const LIGHT_RIM = 1.8; // (was 2.6) // how steeply light mode fades into the paper at its rim (1 as dark mode)
 const LIGHT_EDGE = 16; // in room units: how long light mode takes to fade out round the walls (was 14)
 const LIGHT_EDGE_IN = 0; // and how far inside the wall tops that fade starts (was 9, which faded the walls away too low, then 3)
-type Theme = "dark" | "light";
+// "paint": the light page's room, drawn as the night room is (in colour, in dots) but in pastels on
+// the paper, after the second inspo. "light" is the older green ink drawing, kept for LIGHT_PAINT = false.
+type Theme = "dark" | "light" | "paint";
 // Each theme's dots: the greens, then the koi colours as in the pond (level LEVELS +
 // KOI_STEPS * kind + step), then the water's shades (level WATER_BASE + k); and the page colour.
 // In light mode the koi's white (the showa's patches, the tancho's body) is orange instead, since
@@ -144,8 +159,9 @@ const LIGHT_KOI: RGB[][] = [
   ...KOI.slice(2),
 ];
 const THEMES: Record<Theme, { palette: RGB[]; background: RGB }> = {
-  dark: { palette: [...ramp(STOPS), ...KOI_DARK.flat(), ...ramp(WATER_STOPS)], background: [9, 9, 9] },
+  dark: { palette: [...ramp(STOPS), ...KOI_DARK.flat(), ...ramp(WATER_STOPS)], background: [9, 9, 9] }, // the site's dark (#090909); it was navy [11, 18, 32] for a while, which read blue
   light: { palette: [...ramp(LIGHT_STOPS), ...LIGHT_KOI.flat(), ...ramp(LIGHT_WATER_STOPS)], background: [244, 243, 238] },
+  paint: { palette: [], background: [244, 243, 238] }, // filled in from the night palette, below PASTEL
 };
 const WATER_BASE = LEVELS + KOI_DARK.flat().length;
 
@@ -170,14 +186,28 @@ const MATERIALS: Record<string, [number, [number, RGB][]]> = {
   // A soft sage olive, after the logo's green (--accent-muted #6B894A), washed the desk out evenly:
   // WOOD: [1, [[0, [5, 6, 3]], [0.25, [26, 32, 18]], [0.5, [68, 84, 48]], [0.75, [132, 154, 102]], [1, [222, 232, 200]]]],
   // Now a step deeper, so the lamp's pool and the shadows show on the tops.
-  WOOD: [1, [[0, [4, 5, 3]], [0.25, [20, 25, 14]], [0.5, [52, 64, 36]], [0.75, [104, 122, 80]], [1, [196, 210, 170]]]],
+  // WOOD: [1, [[0, [4, 5, 3]], [0.25, [20, 25, 14]], [0.5, [52, 64, 36]], [0.75, [104, 122, 80]], [1, [196, 210, 170]]]], // a deeper sage olive
+  // WOOD: [1, [[0, [4, 6, 3]], [0.25, [24, 34, 16]], [0.5, [66, 92, 46]], [0.75, [132, 170, 92]], [1, [218, 240, 176]]]], // a lighter, greener sage (too lime for the warm inspo)
+  // (before the painting palette) WOOD: [1, [[0, [4, 5, 3]], [0.25, [20, 25, 14]], [0.5, [52, 64, 36]], [0.75, [104, 122, 80]], [1, [196, 210, 170]]]], // the site's sage olive again // (was a muted sage, as the warm night inspo's desk
+  // (the painting palette) WOOD: [1, [[0, [5, 6, 3]], [0.25, [26, 32, 16]], [0.5, [72, 88, 44]], [0.75, [146, 168, 96]], [1, [236, 242, 192]]]], // moss sage, a touch golden
+  WOOD: [1, [[0, [4, 3, 2]], [0.25, [20, 13, 8]], [0.5, [46, 34, 23]], [0.75, [90, 78, 62]], [1, [164, 152, 130]]]], // dark walnut, greige tops (image 5) // (first try: [1, [[0, [6, 4, 2]], [0.25, [30, 22, 13]], [0.5, [58, 48, 34]], [0.75, [100, 90, 72]], [1, [180, 170, 148]]]],)
   LINEN: [2, [[0, [4, 5, 9]], [0.25, [18, 22, 38]], [0.5, [46, 58, 100]], [0.75, [102, 124, 186]], [1, [200, 214, 250]]]],
-  TERRA: [3, [[0, [8, 4, 2]], [0.25, [38, 14, 8]], [0.5, [100, 38, 20]], [0.75, [192, 90, 52]], [1, [250, 186, 146]]]],
+  // (before the painting palette) TERRA: [3, [[0, [8, 4, 2]], [0.25, [38, 14, 8]], [0.5, [100, 38, 20]], [0.75, [192, 90, 52]], [1, [250, 186, 146]]]],
+  TERRA: [3, [[0, [9, 4, 3]], [0.25, [44, 18, 12]], [0.5, [124, 52, 34]], [0.75, [226, 118, 84]], [1, [255, 204, 178]]]], // soft coral
   GINGER: [4, [[0, [8, 5, 1]], [0.25, [40, 20, 4]], [0.5, [110, 56, 8]], [0.75, [214, 124, 36]], [1, [255, 214, 150]]]],
-  WARM: [5, [[0, [10, 8, 2]], [0.25, [42, 32, 4]], [0.5, [112, 86, 12]], [0.75, [220, 176, 52]], [1, [255, 240, 170]]]], // lamplight and sun
+  // WARM: [5, [[0, [10, 8, 2]], [0.25, [42, 32, 4]], [0.5, [112, 86, 12]], [0.75, [220, 176, 52]], [1, [255, 240, 170]]]], // lamplight and sun (a pale yellow)
+  // (before the painting palette) WARM: [5, [[0, [10, 8, 2]], [0.25, [42, 32, 4]], [0.5, [112, 86, 12]], [0.75, [220, 176, 52]], [1, [255, 240, 170]]]], // the site's pale yellow again // (was amber: lamplight and sun: amber, after the night inspo
+  // (the painting palette) WARM: [5, [[0, [12, 8, 2]], [0.25, [58, 36, 8]], [0.5, [156, 104, 28]], [0.75, [246, 196, 96]], [1, [255, 246, 204]]]], // honey gold
+  WARM: [5, [[0, [10, 6, 2]], [0.25, [52, 28, 6]], [0.5, [132, 76, 22]], [0.75, [222, 150, 66]], [1, [255, 212, 136]]]], // amber, glowing a little more (image 5) // (first try: [5, [[0, [12, 7, 2]], [0.25, [58, 32, 10]], [0.5, [152, 94, 36]], [0.75, [242, 182, 100]], [1, [255, 238, 192]]]],)
   ROSE: [6, [[0, [8, 3, 5]], [0.25, [36, 12, 20]], [0.5, [90, 32, 50]], [0.75, [176, 84, 104]], [1, [246, 190, 200]]]],
-  SLATE: [7, [[0, [5, 6, 7]], [0.25, [20, 23, 26]], [0.5, [52, 58, 64]], [0.75, [110, 120, 128]], [1, [208, 216, 222]]]],
-  CREAM: [8, [[0, [8, 7, 5]], [0.25, [32, 30, 24]], [0.5, [84, 78, 62]], [0.75, [170, 160, 130]], [1, [244, 236, 212]]]],
+  // SLATE: [7, [[0, [5, 6, 7]], [0.25, [20, 23, 26]], [0.5, [52, 58, 64]], [0.75, [110, 120, 128]], [1, [208, 216, 222]]]], // dark grey
+  // SLATE: [7, [[0, [6, 4, 10]], [0.25, [30, 22, 52]], [0.5, [80, 60, 140]], [0.75, [150, 124, 220]], [1, [230, 218, 255]]]], // lavender (the duvet, curtains, shoes), after the inspo
+  // (before the painting palette) SLATE: [7, [[0, [5, 6, 7]], [0.25, [20, 23, 26]], [0.5, [52, 58, 64]], [0.75, [110, 120, 128]], [1, [208, 216, 222]]]], // dark grey again, as the warm inspo's duvet
+  // (the painting palette) SLATE: [7, [[0, [5, 6, 12]], [0.25, [22, 28, 50]], [0.5, [58, 72, 120]], [0.75, [120, 140, 200]], [1, [222, 230, 255]]]], // dusky periwinkle
+  SLATE: [7, [[0, [10, 5, 1]], [0.25, [64, 32, 4]], [0.5, [168, 92, 18]], [0.75, [236, 160, 64]], [1, [255, 226, 160]]]], // orange duvet (richer) (image 5) // (first try: [7, [[0, [10, 6, 2]], [0.25, [54, 38, 12]], [0.5, [138, 100, 40]], [0.75, [212, 172, 104]], [1, [250, 236, 200]]]],)
+  // (before the painting palette) CREAM: [8, [[0, [8, 7, 5]], [0.25, [32, 30, 24]], [0.5, [84, 78, 62]], [0.75, [170, 160, 130]], [1, [244, 236, 212]]]],
+  // (the painting palette) CREAM: [8, [[0, [9, 8, 5]], [0.25, [38, 34, 24]], [0.5, [100, 90, 64]], [0.75, [196, 182, 140]], [1, [255, 246, 222]]]], // warm ivory
+  CREAM: [8, [[0, [6, 6, 5]], [0.25, [26, 24, 20]], [0.5, [66, 60, 50]], [0.75, [130, 120, 100]], [1, [220, 210, 186]]]], // dim greige (image 5) // (first try: [8, [[0, [8, 7, 5]], [0.25, [34, 30, 22]], [0.5, [88, 78, 60]], [0.75, [166, 150, 120]], [1, [238, 228, 202]]]],)
   // The walls: a soft ochre yellow. Earlier tries:
   // warm cream [[0, [8, 7, 4]], [0.25, [44, 39, 27]], [0.5, [112, 100, 72]], [0.75, [190, 174, 134]], [1, [248, 238, 208]]]
   // soft grey  [[0, [6, 6, 6]], [0.25, [38, 38, 37]], [0.5, [100, 100, 98]], [0.75, [176, 176, 172]], [1, [238, 238, 234]]]
@@ -202,14 +232,22 @@ const MATERIALS: Record<string, [number, [number, RGB][]]> = {
   // Back to the livelier olive green:
   // PLASTER: [10, [[0, [5, 7, 3]], [0.25, [28, 36, 18]], [0.5, [74, 92, 46]], [0.75, [146, 170, 100]], [1, [230, 240, 196]]]],
   // Now a lighter, brighter lime green, shown softly (WALL_OPACITY).
-  PLASTER: [10, [[0, [5, 8, 2]], [0.25, [34, 52, 10]], [0.5, [96, 146, 28]], [0.75, [170, 220, 80]], [1, [238, 255, 190]]]],
-  BOARDS: [11, [[0, [4, 4, 4]], [0.25, [20, 19, 18]], [0.5, [50, 46, 43]], [0.75, [100, 93, 87]], [1, [182, 172, 162]]]], // the floor: dark ash, apart from the walls and furniture
+  // PLASTER: [10, [[0, [5, 8, 2]], [0.25, [34, 52, 10]], [0.5, [96, 146, 28]], [0.75, [170, 220, 80]], [1, [238, 255, 190]]]], // lime
+  // PLASTER: [10, [[0, [3, 7, 7]], [0.25, [16, 40, 36]], [0.5, [40, 96, 82]], [0.75, [96, 170, 140]], [1, [200, 245, 225]]]], // a deep teal green, after the night inspo
+  // PLASTER: [10, [[0, [4, 8, 3]], [0.25, [24, 46, 18]], [0.5, [58, 102, 44]], [0.75, [122, 172, 80]], [1, [222, 242, 172]]]], // forest green (read lime under the warm grade)
+  // (before the painting palette) PLASTER: [10, [[0, [5, 8, 2]], [0.25, [34, 52, 10]], [0.5, [96, 146, 28]], [0.75, [170, 220, 80]], [1, [238, 255, 190]]]], // the site's lime again // (was a deeper, bluer forest green, after the warm night inspo
+  // (the painting palette) PLASTER: [10, [[0, [3, 8, 6]], [0.25, [16, 46, 36]], [0.5, [40, 108, 84]], [0.75, [96, 180, 140]], [1, [210, 250, 224]]]], // deep viridian
+  PLASTER: [10, [[0, [4, 5, 6]], [0.25, [16, 18, 20]], [0.5, [40, 44, 48]], [0.75, [88, 94, 100]], [1, [192, 200, 206]]]], // dark slate (image 5)
+  // (before the painting palette) BOARDS: [11, [[0, [4, 4, 4]], [0.25, [20, 19, 18]], [0.5, [50, 46, 43]], [0.75, [100, 93, 87]], [1, [182, 172, 162]]]], // the floor: dark ash, apart from the walls and furniture
+  // (the painting palette) BOARDS: [11, [[0, [5, 4, 3]], [0.25, [26, 22, 16]], [0.5, [66, 56, 40]], [0.75, [130, 114, 86]], [1, [214, 200, 170]]]], // warm umber
+  BOARDS: [11, [[0, [2, 2, 2]], [0.25, [8, 8, 7]], [0.5, [20, 19, 17]], [0.75, [44, 41, 36]], [1, [100, 94, 86]]]], // near-black floor (image 5) // (first try: [11, [[0, [3, 3, 3]], [0.25, [12, 11, 10]], [0.5, [30, 28, 24]], [0.75, [64, 58, 50]], [1, [132, 124, 112]]]],)
   MUSTARD: [9, [[0, [8, 6, 1]], [0.25, [36, 28, 4]], [0.5, [96, 74, 8]], [0.75, [196, 154, 30]], [1, [250, 226, 140]]]],
 };
 const M = Object.fromEntries(Object.entries(MATERIALS).map(([k, [id]]) => [k, id])) as Record<keyof typeof MATERIALS, number>;
 // The walls' opacity over the dark page: their dots keep the same shade (same ramp, same steps
 // from dark to light) but are mixed towards the background, like lowering their opacity.
-const WALL_OPACITY = 0.12; // (was 0.3, then 0.2, 0.38, 0.5, 0.7, 0.38, 0.26, 0.18) softer still
+const WALL_OPACITY = 0.5; // viridian walls, visible but quiet (was 0.3: they vanished) // the site's darker walls, a little lifted for depth // (was 0.65: the lime walls glared) (then 0.75) // (then 1: too bright and even once the lamps glow) // (was 0.12, then 0.45: the warm inspo's walls are a clear forest green, about (45, 70, 35))
+// const WALL_OPACITY = 0.12; // (was 0.3, then 0.2, 0.38, 0.5, 0.7, 0.38, 0.26, 0.18) softer still
 // How blotchy the fade round the room's edge is: 1 broke it into uneven clumps; 0 fades evenly all
 // the way round (the dots still dissolve one by one, so it stays soft).
 const RIM_WOBBLE = 0;
@@ -265,7 +303,7 @@ THEMES.light.palette.push(...(LIGHT_MONO ? MAT_RAMPS.flatMap(() => ramp(LIGHT_ST
 // tint: how far each colour is pulled towards the water's (0 clear, 1 all water); keep: how much of
 // the floor's light and shade survives (it was 0.62); blur: how soft it goes (1 as before);
 // edges: how dark the outlines under the water print (1 none).
-const WATER_SEE = { tint: 0.3, keep: 0.7, blur: 0.45, edges: 0.75 }; // (keep was 0.8: the water a little dimmer now; tint was 0.68, then 0.45: the water now more see-through)
+const WATER_SEE = { tint: 0.65, /* the emerald shows through (was 0.45, 0.3) */ /* the site's again (0.65, for the inspo's turquoise, read dull) */ keep: 0.7, blur: 0.45, edges: 0.75 }; // (keep was 0.8: the water a little dimmer now; tint was 0.68, then 0.45: the water now more see-through)
 // Where the surface meets a piece of furniture: the part of its side below the surface is seen
 // through the water too, and a bright line of water runs round it at the surface, so you can tell
 // how deep it stands. light: how much brighter that line is.
@@ -324,7 +362,12 @@ const SOFT_EDGE = true;
 // const PASTEL = { lift: 0.34, sat: 1.5 };
 // const PASTEL = { lift: 0.45, sat: 1.6 };
 // const PASTEL = { lift: 0.25, sat: 2 };
-const PASTEL = { lift: 0.32, sat: 2 }; // bright and saturated, each thing in its own colour and more coloured, after the inspo
+// const PASTEL = { lift: 0.32, sat: 2 };
+// const PASTEL = { lift: 0.32, sat: 2 }; // the site's again (was lift 0.14, sat 1.7: dull)
+// The ramps are now sampled straight from image 5, so they're used almost as they are: lifting
+// towards white faded them and doubling the colour shifted their hues.
+const PASTEL = { lift: 0, sat: 1.1 };
+// const PASTEL = { lift: 0.14, sat: 1.7 }; // less lift: deep darks and bright lights, for contrast, as in the night inspo // bright and saturated, each thing in its own colour and more coloured, after the inspo
 {
   const pastel = ([r, g, b]: RGB): RGB => {
     const mx = Math.max(r, g, b);
@@ -339,11 +382,67 @@ const PASTEL = { lift: 0.32, sat: 2 }; // bright and saturated, each thing in it
   };
   THEMES.dark.palette = THEMES.dark.palette.map((c, k) => (k === 0 ? c : pastel(c)));
 }
+// LIGHT_PAINT: on the light page the room is the night room's colours washed onto the paper, like
+// soft pastel crayon: the shadows lift to a dusty lilac instead of black, and everything pales a little.
+const LIGHT_PAINT = true;
+// const PAINT = { shadow: [96, 84, 112] as RGB, wash: 0.22 }; // first try: too grey and lilac
+// shadow: what black becomes; wash: how far every colour pales towards the paper; sat: more colour;
+// walls: the walls' opacity on paper (the night's WALL_OPACITY undone, then this instead).
+// gamma: below 1 lifts the shadows and middles (the water was a dark navy), so the room reads light and airy.
+// (Was { shadow: [62, 70, 58], wash: 0.08, sat: 1.35, walls: 0.6 } with no gamma: the water and shadows too dark.)
+// water: everything under the water leans to a bright turquoise, by mix (it read slate blue).
+// (Was shadow [52, 58, 56], wash 0.06, sat 1.25, gamma 0.68: too muted.)
+// The flat, hazy try lifted the shadows to the inspo's averages and lost all depth:
+// shadow [96, 104, 84], wash 0.02, sat 1.05, gamma 0.82, water [172, 216, 186] at mix 0.8, olive walls from [88, 102, 66] to [204, 214, 160].
+// Now the night palette (already matched to the night inspo) almost as it is, lifted only a little:
+// the light inspo is the same room with the same colours, on paper.
+// const PAINT = { shadow: [30, 36, 28] as RGB, wash: 0, sat: 1.1, walls: 0.85, gamma: 0.88, water: [70, 205, 215] as RGB, mix: 0, bed: [226, 172, 184] as RGB, olive: [[0, [30, 40, 22]], [0.35, [66, 84, 46]], [0.65, [112, 134, 80]], [1, [200, 216, 156]]] as [number, RGB][] };
+// Now the night's painting palette on paper: soft viridian walls, a periwinkle duvet, shadows a deep green.
+// const PAINT = { shadow: [28, 44, 40] as RGB, wash: 0, sat: 1.1, walls: 0.85, gamma: 0.85, water: [70, 205, 215] as RGB, mix: 0, bed: [168, 182, 236] as RGB, olive: [[0, [40, 72, 60]], [0.35, [82, 128, 106]], [0.65, [136, 182, 154]], [1, [214, 238, 222]]] as [number, RGB][] }; // (read faded: the same colours as night, lifted)
+// Now a daylight palette of its own, saturated: sage-olive walls (the logo's green), vivid turquoise
+// water, a coral-rose duvet, and shadows kept deep so nothing washes out.
+const PAINT = { shadow: [18, 30, 22] as RGB, wash: 0, sat: 1.6, walls: 0.9, gamma: 0.95, water: [30, 196, 206] as RGB, mix: 0.35, bed: [240, 132, 140] as RGB, olive: [[0, [48, 68, 26]], [0.35, [94, 124, 52]], [0.65, [150, 180, 92]], [1, [230, 240, 186]]] as [number, RGB][] };
+{
+  const paper = THEMES.paint.background;
+  const walls = MAT_BASE + (M.PLASTER - 1) * LEVELS;
+  THEMES.paint.palette = THEMES.dark.palette.map((c, k) => {
+    if (k === 0) return c;
+    const wall = k >= walls && k < walls + LEVELS;
+    const wet = (k >= WATER_BASE && k < WATER_BASE + LEVELS) || (k >= WET_BASE && k < GLOW_BASE);
+    if (wet) {
+      const l = Math.max(...c) / 255;
+      c = c.map((v, i) => v + (PAINT.water[i] * Math.min(1, l * 1.3) - v) * PAINT.mix) as RGB;
+    }
+    if (wall) {
+      // The night wall's brightness, read off the paper walls' own olive ramp.
+      const l = Math.min(1, ((Math.max(...c) - 9) / WALL_OPACITY) * 0.6 / 255); // 0.6: kept deep, as the inspo's walls
+      const o = PAINT.olive;
+      const n = o.findIndex(([at]) => at >= l);
+      const [a0, c0] = o[Math.max(0, n - 1)];
+      const [a1, c1] = o[Math.max(0, n)];
+      const f = a1 > a0 ? (l - a0) / (a1 - a0) : 0;
+      return c0.map((v, i) => Math.round(v + (c1[i] - v) * f)) as RGB; // as it is: no lift or wash, so they stay deep
+    }
+    const slate = k >= MAT_BASE + (M.SLATE - 1) * LEVELS && k < MAT_BASE + M.SLATE * LEVELS;
+    if (slate) {
+      const l = Math.max(...c) / 255;
+      c = c.map((v, i) => v + (PAINT.bed[i] * Math.min(1, l * 1.2) - v) * 0.75) as RGB; // (was 0.5)
+    }
+    const mean = (c[0] + c[1] + c[2]) / 3;
+    return c.map((v, i) => {
+      v = Math.max(0, Math.min(255, mean + (v - mean) * (wet ? 1 : PAINT.sat))); // the water keeps its soft teal
+      v = 255 * Math.pow(v / 255, PAINT.gamma);
+      const lifted = PAINT.shadow[i] + v * (1 - PAINT.shadow[i] / 255);
+      return Math.round(lifted + (paper[i] - lifted) * PAINT.wash);
+    }) as RGB;
+  });
+}
 // The colours books, notes and records come in.
 const SPINES = [M.ROSE, M.LINEN, M.MUSTARD, M.CREAM, 0, M.TERRA];
 const spine = (n: number) => SPINES[Math.floor(hash(n, 15) * SPINES.length) % SPINES.length];
 /** The theme the page is showing, from the class ThemeProvider puts on <html>. */
-const pageTheme = (): Theme => (document.documentElement.classList.contains("light") ? "light" : "dark");
+// const pageTheme = (): Theme => (document.documentElement.classList.contains("light") ? "light" : "dark");
+const pageTheme = (): Theme => (document.documentElement.classList.contains("light") ? (LIGHT_PAINT ? "paint" : "light") : "dark");
 
 /** One square dot per level, S×S device pixels, with a thin gap around it. Level 0 is off. */
 function buildSprites(S: number, theme: Theme) {
@@ -351,7 +450,7 @@ function buildSprites(S: number, theme: Theme) {
   // With the stipple (night only), each shade comes as it is and in each
   // STIPPLE pastel; sprite k + v * base.length is variant v of shade k.
   const lean = (d: RGB) => (c: RGB) => c.map((v, i) => Math.round(Math.max(0, Math.min(255, v + d[i] * 0.3 * (0.3 + v / 255))))) as RGB; // the old warm/cool lean
-  const stipple = STIPPLE.on && theme === "dark";
+  const stipple = STIPPLE.on && theme !== "light";
   // const palette = stipple ? [...base, ...base.map(lean([60, 18, -40])), ...base.map(lean([-36, 10, 60]))] : base;
   void lean;
   // Each pastel, scaled to the shade's brightness and a little brighter, mixed into the shade.
@@ -365,14 +464,17 @@ function buildSprites(S: number, theme: Theme) {
   return palette.map((col, k) => {
     const sprite = new Uint32Array(S * S);
     const pack = (r: number, g: number, b: number) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
-    if (k % base.length === 0) return sprite.fill(pack(...BACKGROUND));
+    // if (k % base.length === 0) return sprite.fill(pack(...BACKGROUND));
+    // Off dots: see-through at night, so the haze behind the room shows where the fade thins it
+    // (an opaque dark here drew a black outline round the room); the page colour on paper.
+    if (k % base.length === 0) return theme !== "light" ? sprite.fill(0) : sprite.fill(pack(...BACKGROUND));
     // The border round each dot: at night a faint tint of the dot over the dark page, as in the
     // pond; on paper the dot washed most of the way to the paper, so the grid reads as a fine pale mesh.
     const gap =
       theme === "light"
         ? col.map((c, i) => Math.round(c + (BACKGROUND[i] - c) * LIGHT_BORDER))
         : stipple
-          ? col.map((c, i) => BACKGROUND[i] + (c - BACKGROUND[i]) * STIPPLE.gap) // no dark border: the dots run into each other, as in the inspo
+          ? col.map((c, i) => BACKGROUND[i] + (c - BACKGROUND[i]) * (theme === "paint" ? 1 : STIPPLE.gap)) /* on paper no gap: the paper showing between dots washed the whole room out */ // no dark border: the dots run into each other, as in the inspo
           : col.map((c, i) => BACKGROUND[i] + (c - BACKGROUND[i]) * 0.12); // the border: a faint tint of the dot's green, as in the pond
     // A gap of 0.36 cell round each dot, heavier than the pond's 0.1.
     // On paper the gaps show the paper, so a wide one washes the colour out like lowered opacity:
@@ -473,6 +575,8 @@ const C = { x: 57, y: 76 }; // straight below the eye
 // How tall the walls stand, in the furniture's height units. Everything hung on the walls (window,
 // curtains, posters, fairy lights) is placed as a share of this, so it rises with them.
 const WALL_H = 1.75;
+// The night walls' depth: their light at the foot and at the top rim, and how dark the corner seams go.
+const WALL_DEPTH = { foot: 0.32, top: 1.25, seam: 0.55 };
 // The room is flooded: still water a little below the top of the bed frame, with five koi in it.
 const WATER_H = 0.14;
 const WATER_EDGE = 1.3; // in room units: how wide the band is where the water's edge breaks up into dots
@@ -540,7 +644,8 @@ export type SpotId = "work" | "music" | "visitors" | "theme" | "about";
 const CELL_PX = 3; // CSS pixels per dot: bigger dots (was 2)
 // Glitter: the share of dots that twinkle at once along a hoverable piece's edges, inside it, and
 // on the rest of the furniture; how bright a glint is; and how many times a second they move on.
-const GLITTER = { edge: 0.07, inside: 0.004, other: 0.0015, desk: 0.65, strength: 0.42, rate: 5 }; // desk: its share, since its many edges glint more
+// const GLITTER = { edge: 0.07, inside: 0.004, other: 0.0015, desk: 0.65, strength: 0.42, rate: 5 };
+const GLITTER = { edge: 0.03, inside: 0.0015, other: 0.0006, desk: 0.65, strength: 0.25, rate: 5 }; // less glitter: fewer glints, and fainter // desk: its share, since its many edges glint more
 const HOVER_WALL = { light: 0.12, reach: 4 }; // the light on the wall round a hovered piece: how bright, how far (room units)
 const HOVER_LEVEL = 0.16; // the brightness every hovered piece settles to, so its label stands out the same way
 // How bright the night room is overall: a gain on everything, and a small lift for the shadows.
@@ -1633,7 +1738,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
     const wx0 = WIN.x0 + cur.left;
     const wx1 = WIN.x1 - cur.right;
     const sprite = (sprites[theme + S] ??= buildSprites(S, theme));
-    const stippleTick = STIPPLE.on && theme === "dark" ? Math.floor(t / STIPPLE.tick) : -1;
+    const stippleTick = STIPPLE.on && theme !== "light" ? Math.floor(t / STIPPLE.tick) : -1;
     const P = THEMES[theme].palette.length;
 
     // First pass: what surface each dot lands on, so edges and drop shadows can be found.
@@ -1766,12 +1871,12 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
         const j0 = warp[i];
         let j = j0;
         let p = j * 4; // the offscreen pixel it shows
-        const on = SOFT_EDGE && theme === "dark" ? 1 : rim[i]; // at night no rounded rim: the CSS mask fades the edges (was rim[i])
+        const on = SOFT_EDGE && theme !== "light" ? 1 : rim[i]; // no rim on paper either now: the CSS dissolves the painted room's edge (it scattered dots there: theme === "dark") // at night no rounded rim: the CSS mask fades the edges (was rim[i])
         // With the stipple, the dither is half ordered and half a noise that re-rolls every tick, so
         // the dots shimmer like paint rather than sitting in a regular screen.
         const n = stippleTick >= 0 ? 0.5 * BAYER[(y & 3) * 4 + (x & 3)] + 0.5 * hash(x * 1.13 + stippleTick * 7.1, y * 0.79 - stippleTick * 3.7) : BAYER[(y & 3) * 4 + (x & 3)];
         const a = j < 0 ? 0 : src[p + 3] / 255;
-        if (a < 0.05 || (on <= (SOFT_EDGE && theme === "dark" ? 0.004 : rimCut[i]) && !(theme === "light" && (keptAt(i, j, warpU[i], warpV[i], wetAt(warpU[i], warpV[i], heightAt(j), j)) || doorAt(i, j, warpU[i], warpV[i]))))) {
+        if (a < 0.05 || (on <= (SOFT_EDGE && theme !== "light" ? 0.004 : rimCut[i]) && !(theme === "light" && (keptAt(i, j, warpU[i], warpV[i], wetAt(warpU[i], warpV[i], heightAt(j), j)) || doorAt(i, j, warpU[i], warpV[i]))))) {
           levels[i] = 0;
           out[o + 3] = 0;
           continue;
@@ -1977,7 +2082,16 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
             // Near the top they sink back into shadow, so the rim fades gently and the eye stays
             // on the floor and furniture.
             const top = Math.max(0, Math.min(1, (up - 0.55) / 0.45));
-            L *= ox > 0 || oy > 0 ? WALL_BRIGHT * (0.55 + 0.6 * up) * (1 - 0.35 * top * top * (3 - 2 * top)) : 0.72;
+            // L *= ox > 0 || oy > 0 ? WALL_BRIGHT * (0.55 + 0.6 * up) * (1 - 0.35 * top * top * (3 - 2 * top)) : 0.72; // (still so in light mode)
+            // At night, after the warm inspo: a deep foot where wall meets floor, rising to a lit top
+            // rim with no sinking back, and a dark seam down each corner where two walls meet.
+            const seam = ox > 0 && oy > 0 ? 1 - WALL_DEPTH.seam * Math.exp(-Math.abs(ox - oy) / 0.03) : 1;
+            L *=
+              ox > 0 || oy > 0
+                ? theme !== "light"
+                  ? WALL_BRIGHT * (WALL_DEPTH.foot + (WALL_DEPTH.top - WALL_DEPTH.foot) * up) * seam
+                  : WALL_BRIGHT * (0.55 + 0.6 * up) * (1 - 0.35 * top * top * (3 - 2 * top))
+                : 0.72;
           } else {
             let cast = 0;
             for (let k = 1; k <= 3; k++) {
@@ -2029,7 +2143,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
           // (On paper they sparkle across all the open water, as on the pond, not only in the sun.)
           // (Light mode's are off now; they were:
           // if (caustic > 0.55 && (sunHere > 0.3 || theme === "light") && hash(x + glintTick * 31, y - glintTick * 17) > (theme === "light" ? 0.9 : 0.95)) L += theme === "light" ? 0.45 : 0.2;)
-          if (theme === "dark" && caustic > 0.55 && sunHere > 0.3 && hash(x + glintTick * 31, y - glintTick * 17) > 0.95) L += 0.2;
+          if (theme !== "light" && caustic > 0.55 && sunHere > 0.3 && hash(x + glintTick * 31, y - glintTick * 17) > 0.95) L += 0.2;
           L += caustic * (0.07 + 0.12 * albedo + 0.5 * sunHere * albedo);
           // The koi's shadows on the floor, as in the pond: thrown down and to the right, a clear
           // way from each fish, soft-edged, and darker where the sun comes through. A point is in
@@ -2058,7 +2172,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
           // The shoreline: a bright lapping edge where the water meets the walls and furniture,
           // with a ripple or two travelling out from it.
           const sd = shore[i];
-          if (sd < SHORE && theme === "dark") { // (on paper it softened the water's edge at the walls)
+          if (sd < SHORE && theme !== "light") { // (on paper it softened the water's edge at the walls)
             const fall = 1 - sd / SHORE;
             const lap = 0.5 + 0.5 * Math.sin(sd * 1.6 - t * 2.4 + (u + v) * 0.15);
             L += fall * fall * fall * (0.015 + 0.045 * lap); // just a faint lapping glow, no hard line
@@ -2067,8 +2181,8 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
           // line of water, so you can see how deep everything stands.
           // Measured on the surface itself, against each piece's footprint, so the line runs
           // dead straight along every side rather than following the dots. (Night only: on paper it
-          // was tried as a fine deeper line, if (theme === "light" || theme === "dark") {.)
-          if (theme === "dark") {
+          // was tried as a fine deeper line, if (theme === "light" || theme !== "light") {.)
+          if (theme !== "light") {
             const wx = C.x + (u - C.x) / mW;
             const wy = C.y + (v - C.y) / mW;
             const reach = WATERLINE.width * (VW / W);
@@ -2081,7 +2195,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
             }
           }
           // Shallower water near its edges lets more light through, so it shades off softly.
-          if (theme === "dark") L *= 1 + 0.35 * (1 - Math.min(1, sd / SHORE_FAR));
+          if (theme !== "light") L *= 1 + 0.35 * (1 - Math.min(1, sd / SHORE_FAR));
         }
         // The parts you can hover glow faintly, with a slow breath, and light up when hovered.
         // At night that's more light; on paper it's more ink (below), so it reads the same way.
@@ -2110,10 +2224,10 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
                 if (dim) hoverPiece = true; // settled to one common level once the rim is applied
                 if (hmapFurn(i, j) || sp.id === "visitors") {
                   clickable = true;
-                  if (theme === "dark") L *= 1 + CLICK_LIFT; // the pieces you can open sit a little brighter
+                  if (theme !== "light") L *= 1 + CLICK_LIFT; // the pieces you can open sit a little brighter
                   glitterScale = sp.id === "work" ? GLITTER.desk : 1;
                 }
-                else if (theme === "dark") L = L * (1 + 0.45 * spotGlow) + 0.06 * spotGlow;
+                else if (theme !== "light") L = L * (1 + 0.45 * spotGlow) + 0.06 * spotGlow;
                 // The door sits down in the dark rim, so it gets its own lift after the rim (below).
                 if (sp.id === "visitors") doorLift = 1;
                 break;
@@ -2132,7 +2246,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
           const tw = Math.floor(t * GLITTER.rate);
           if (hash(x * 1.3 + tw * 37.1, y * 0.7 - tw * 19.7) > 1 - chance) sparkle = clickable ? GLITTER.strength : GLITTER.strength * 0.6;
         }
-        if (theme === "dark") L = L * EXPOSURE + EXPOSURE_LIFT; // the whole room a touch brighter
+        if (theme !== "light") L = L * EXPOSURE + EXPOSURE_LIFT; // the whole room a touch brighter
         // A gentle S-curve: deeper darks, brighter lights, livelier middle.
         L = Math.max(0, L);
         L = Math.min(1.2, L);
@@ -2140,7 +2254,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
         L = c * c * (3 - 2 * c) * 0.45 + L * 0.55;
         L += (hash(x, y) - 0.5) * 0.035; // paper grain
         // The koi's shadows go on last, so the water's sparkle doesn't wash them out.
-        if (koiShadow > 0 && theme === "dark") L *= 1 - KOI_SHADOW.dark * koiShadow;
+        if (koiShadow > 0 && theme !== "light") L *= 1 - KOI_SHADOW.dark * koiShadow;
         if (theme === "light") {
           // Ink instead of light: stretch the room's brightness across the ink ramp, the
           // brightest spots on bare paper and the darkest in the deepest ink, then let the rim
@@ -2283,7 +2397,7 @@ export function createRoomRenderer(canvas: AnyCanvas, bloom: AnyCanvas, makeCanv
         // A piece of furniture's side below the surface: seen through the water.
         let submerged = false;
         if (waterline) L += theme === "light" ? LIGHT_WATERLINE : WATERLINE.light; // on paper, more ink: a deeper line
-        if (WATERLINE.sides && theme === "dark" && !wet && sideH(i) >= 0 && sideH(i) < WATER_H) {
+        if (WATERLINE.sides && theme !== "light" && !wet && sideH(i) >= 0 && sideH(i) < WATER_H) {
           submerged = true;
           L = 0.07 + (L - 0.07) * WATER_SEE.keep;
           // (A line here too, where the side leaves the water, came out jagged: the sides'
@@ -3202,15 +3316,47 @@ export default function Room({ spots }: { spots: Spots }) {
 
   return (
     <div ref={wrapRef} className="room relative" style={{ aspectRatio: ASPECT, height: "min(var(--room-h, 100svh), calc(var(--room-w, 100vw) / " + ASPECT + "))" }}>
+      {/* The dim green haze behind the room at night (globals.css), so the fade doesn't end in hard black. */}
+      <div aria-hidden className="room-haze" />
       <canvas
         ref={canvasRef}
         role="img"
         aria-label="Looking down into a small, lived-in room in the late afternoon, flooded to just below the top of the bed. Sun through half-open blinds falls in stripes across the water, where two koi swim (a showa and a tancho) between an unmade bed with a cat curled up on it, a desk with a monitor and lamp (it opens the work), a record player (your last played track), a bookshelf (it opens about me), a plant, a bedside lamp (light mode, in progress) and an open door (the visitor count). Tap the water to drop food for the koi, tap a fish to scare it, or drag a fish to move it."
         className="absolute inset-0 h-full w-full touch-none"
       />
+      {/* The rim blur, taken off (it made the fade worse):
+      <div aria-hidden className="room-edge-blur" /> */}
       {/* That canvas shows the koi (see paintKoi); the room's dots go under it and the bloom over it, both added by the effect.
           (Before: the room canvas here, then <canvas ref={koiRef} className="room-koi …" />, then <canvas ref={bloomRef} className="room-bloom …" />.) */}
       {/* Follows the pointer over the desk, the record player or the door: what it is or opens. */}
+      {/* The painted look on paper (globals.css): the room is pushed about by noise so its cells break
+          into soft, wobbly dabs, then each dab's colour is nudged a little, like impressionist paint. */}
+      <svg aria-hidden width="0" height="0" className="absolute">
+        <filter id="room-paint" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.38" numOctaves="2" seed="3" result="warp" />
+          <feDisplacementMap in="SourceGraphic" in2="warp" scale="4.5" xChannelSelector="R" yChannelSelector="G" result="dabs" />
+          <feGaussianBlur in="dabs" stdDeviation="0.9" result="soft" />
+          <feTurbulence type="fractalNoise" baseFrequency="0.3" numOctaves="1" seed="9" result="tint" />
+          <feComposite in="soft" in2="tint" operator="arithmetic" k2="1" k3="0.16" k4="-0.08" />
+        </filter>
+        {/* (Smaller dabs since 2026-12-07: streaks 0.55 0.14, smear 7, dabs 1.2, ridges 0.22 0.5 read too big.) */}
+        {/* The night room as a painting rather than a blur: the picture is smeared along short
+            streaky noise (brush strokes), opened into flat patches of colour (dabs, as oil paint
+            sits), and lit through a ridged noise so each stroke has a little relief. */}
+        <filter id="room-brush" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.95 0.28" numOctaves="2" seed="5" result="streaks" />
+          <feDisplacementMap in="SourceGraphic" in2="streaks" scale="4" xChannelSelector="R" yChannelSelector="G" result="smear" />
+          <feMorphology in="smear" operator="erode" radius="0.6" result="e" />
+          <feMorphology in="e" operator="dilate" radius="0.6" result="dabs" />
+          <feGaussianBlur in="dabs" stdDeviation="0.35" result="paint" />
+          <feTurbulence type="fractalNoise" baseFrequency="0.45 0.95" numOctaves="3" seed="8" result="ridges" />
+          <feDiffuseLighting in="ridges" surfaceScale="2.2" lightingColor="#fff" result="relief">
+            <feDistantLight azimuth="235" elevation="58" />
+          </feDiffuseLighting>
+          <feComposite in="paint" in2="relief" operator="arithmetic" k1="0.95" k2="0.22" result="lit" />
+          <feComposite in="lit" in2="SourceGraphic" operator="in" />
+        </filter>
+      </svg>
       <div ref={labelRef} aria-hidden className="room-label pointer-events-none absolute left-0 top-0 opacity-0">
         {SPOTS.map(({ id }) => (
           <span key={id} data-spot={id} hidden className="room-label-row">

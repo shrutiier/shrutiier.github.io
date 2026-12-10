@@ -6,7 +6,7 @@ import RoomHome from "@/components/RoomHome";
 // without scrolling.
 export default function Home() {
   return (
-    <main className="relative flex h-svh w-full items-center justify-center overflow-hidden">
+    <main className="room-page relative flex h-svh w-full items-center justify-center overflow-hidden">
       <RoomHome />
       <h1 className="sr-only">shruti iyer</h1>
     </main>
