@@ -32,13 +32,13 @@ export default function Footer({ showStatus = false }: { showStatus?: boolean })
             href="https://www.linkedin.com/in/shrutiiyer17/"
             target="_blank"
             rel="noreferrer"
-            className="rounded-lg px-1.5 py-1 transition hover:text-accent-muted"
+            className="rounded-lg px-1.5 py-1 transition hover:text-foreground"
           >
             LinkedIn
           </Link>
           <Link
             href="mailto:shrutiiyer17@gmail.com"
-            className="rounded-lg px-1.5 py-1 transition hover:text-accent-muted"
+            className="rounded-lg px-1.5 py-1 transition hover:text-foreground"
           >
             Mail
           </Link>
@@ -47,7 +47,7 @@ export default function Footer({ showStatus = false }: { showStatus?: boolean })
             href="https://www.behance.net/shrutiiyer17"
             target="_blank"
             rel="noreferrer"
-            className="rounded-lg px-1.5 py-1 transition hover:text-accent-muted"
+            className="rounded-lg px-1.5 py-1 transition hover:text-foreground"
           >
             Behance
           </Link>

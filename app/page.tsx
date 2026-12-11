@@ -31,7 +31,9 @@ export default function Home() {
                 style={{
                   fontFamily: "var(--font-ibm-plex-serif), serif",
                   fontWeight: 700,
-                  color: "var(--accent)",
+                  // color: "var(--accent)", // the green, before the pond went black and white
+                  color: "var(--foreground)", // black and white, like the pond
+                  // color: "color-mix(in srgb, var(--accent) 72%, black)", // a darker green than the accent (tried, went back)
                 }}
               >
                 {/* The name opens the about page. */}

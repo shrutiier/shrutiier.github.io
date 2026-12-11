@@ -98,14 +98,14 @@ export default function Work({ experiments = false }: { experiments?: boolean })
             {/* (The descriptions under the titles are commented out below.) */}
             {/* py 10px a side: 20px between rows (was py-[14px], py-[6px], then py-[8px]) */}
             <div className="flex w-full items-center gap-x-4 py-[10px] cursor-pointer">
-              <span className="relative text-[15px] font-medium text-foreground transition-colors group-hover:text-accent-muted">
+              <span className="relative text-[15px] font-medium text-foreground transition-colors group-hover:text-muted-foreground">
                 {/* <span aria-hidden className="mr-2">{project.emoji}</span> — emoji, swapped for icons */}
                 {/* <project.icon className="mr-2 inline-block h-3.5 w-3.5 -translate-y-px" aria-hidden="true" /> — icons removed */}
                 {project.title}
                 {/* The label sits over the start of the line, so it takes no room in the row until shown
                     (it used to push the line along even while hidden). Its colour is the title's at half strength. */}
                 {project.kind && (
-                  <span className="pointer-events-none absolute left-full top-0 whitespace-nowrap bg-background pl-2 pr-2 text-foreground/50 opacity-0 transition-[opacity,color] group-hover:text-accent-muted/50 group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <span className="pointer-events-none absolute left-full top-0 whitespace-nowrap bg-background pl-2 pr-2 text-foreground/50 opacity-0 transition-[opacity,color] group-hover:opacity-100 group-focus-visible:opacity-100">
                     {project.kind}
                   </span>
                 )}
@@ -114,7 +114,7 @@ export default function Work({ experiments = false }: { experiments?: boolean })
                 {project.description}
               </span> */}
               <span aria-hidden className="h-px min-w-6 flex-1 bg-border" />
-              <span className="shrink-0 text-[12px] uppercase text-muted-foreground tracking-wide font-mono transition-colors group-hover:text-accent-muted">
+              <span className="shrink-0 text-[12px] uppercase text-muted-foreground tracking-wide font-mono transition-colors group-hover:text-foreground">
                 {project.year}
               </span>
             </div>

@@ -4,7 +4,8 @@
 :root {
   --background: #090909;
   --muted: #171717;
-  --foreground: #9B9898;
+  /* --foreground: #9B9898; */
+  --foreground: #BDBABA; /* lighter primary text on the dark page */
   --muted-foreground: #6C6B6B;
   --border: #222222;
   --scrollbar: #181818;

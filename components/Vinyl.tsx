@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BAYER, buildSprites, LEVELS, makeScheme, pageTheme } from "./Pond";
+import { BAYER, buildSprites, LEVELS, makeScheme, pageTheme, ramp, type RGB } from "./Pond";
 
 /**
  * A record cabinet seen from above, drawn in the pond's halftone: the same dots, dither and glow.
@@ -57,6 +57,48 @@ const TONE: Record<Mat, number> = {
   teal: 0.75,
   mustard: 0.95,
 };
+
+// In colour (the pond's COLOR switch): a ramp per group of parts, appended after the pond's palette.
+// Each runs dark to light on the dark page, pale to deep ink on paper, like the pond's.
+const even = (...cols: RGB[]): [number, RGB][] => cols.map((c, i) => [i / (cols.length - 1), c]);
+const VINYL_STOPS = {
+  dark: [
+    even([8, 8, 9], [30, 30, 32], [66, 66, 70], [124, 124, 128], [206, 206, 210]), // plinth: brushed aluminium
+    even([3, 3, 5], [10, 10, 14], [22, 22, 30], [48, 48, 60], [120, 120, 138]), // record: black vinyl
+    // even([18, 2, 4], [80, 8, 14], [170, 22, 30], [232, 64, 56], [255, 176, 150]), // label: red
+    even([8, 8, 8], [44, 44, 44], [120, 120, 120], [206, 206, 206], [255, 255, 255]), // label: black and white
+    even([10, 10, 12], [44, 46, 50], [100, 104, 110], [170, 174, 180], [246, 247, 250]), // metal: silver
+  ],
+  light: [
+    even([240, 239, 235], [214, 212, 206], [160, 158, 152], [100, 98, 94], [48, 48, 46]),
+    even([232, 232, 236], [170, 170, 178], [90, 90, 100], [34, 34, 40], [8, 8, 12]),
+    // even([250, 230, 226], [242, 172, 164], [222, 82, 74], [170, 22, 30], [92, 8, 14]), // red label
+    even([250, 250, 248], [212, 212, 210], [140, 140, 138], [70, 70, 70], [16, 16, 16]),
+    even([244, 244, 246], [206, 208, 212], [150, 154, 160], [92, 96, 102], [40, 42, 46]),
+  ],
+};
+// The player's own colour switch: in colour while the pond stays in its greens.
+const VINYL_COLOR = true;
+// const VINYL_BASE = ROCK_BASE + LEVELS; — assumed the pond's colour ramps were there
+const VINYL_BASE = makeScheme("dark").palette.length; // where the player's ramps start: after the pond's palette
+const GROUP: Record<Mat, number> = {
+  wood: 0,
+  plinth: 0,
+  cream: 0,
+  teal: 0,
+  mustard: 0,
+  record: 1,
+  label: 2,
+  metal: 3,
+};
+/** The pond's scheme, plus the player's own ramps when in colour. */
+function vinylScheme() {
+  const theme = pageTheme();
+  const scheme = makeScheme(theme);
+  if (VINYL_COLOR)
+    scheme.palette = [...scheme.palette, ...VINYL_STOPS[theme].flatMap((st) => ramp(st))];
+  return scheme;
+}
 
 // function palette(background: RGB): RGB[] {
 //   return [background, ...MAT_LIST.flatMap((m) => MATERIALS[m])];
@@ -675,7 +717,8 @@ function drawLevels(
               : 0.04 + (1 - v) * 0.5;
       // On the pale deck the arm barely shows, so its shadow is inked a step darker there.
       if (light && armShadow && mat !== "metal") v = Math.min(1, v + 0.4); // (was + 0.22: too faint)
-      levels[y * N + x] = Math.max(1, Math.min(last, Math.floor(v * last + (flat ? 0.5 : n))));
+      const lvl = Math.max(1, Math.min(last, Math.floor(v * last + (flat ? 0.5 : n))));
+      levels[y * N + x] = VINYL_COLOR ? VINYL_BASE + GROUP[mat] * LEVELS + lvl : lvl;
     }
   }
 }
@@ -796,7 +839,7 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
     let screen32 = new Uint32Array(0);
     let small: ImageData | null = null;
     let levels = new Uint8Array(0);
-    let scheme = makeScheme(pageTheme());
+    let scheme = vinylScheme();
     let pal = scheme.palette;
     let sprites: Uint32Array[] = [];
     let rot = 0;
@@ -952,7 +995,7 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
     ro.observe(TABLE ? wrap : wrap.parentElement!);
     // Follow the site theme, as the pond does: only the page colour behind it changes.
     const themeWatch = new MutationObserver(() => {
-      scheme = makeScheme(pageTheme());
+      scheme = vinylScheme();
       pal = scheme.palette;
       sprites = buildSprites(S, scheme);
       paint();
@@ -1031,7 +1074,8 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       aria-pressed={playing}
       title={preview === "none" ? "no preview for this one" : playing ? "pause" : "play a preview"}
       disabled={preview === null}
-      className={`vinyl relative block opacity-90 w-full ${preview === "none" ? "cursor-default" : "cursor-pointer"}`}
+      // opacity-70 (was 80, and 90 before that): the whole player fainter
+      className={`vinyl relative block opacity-70 w-full ${preview === "none" ? "cursor-default" : "cursor-pointer"}`}
     >
       <canvas ref={canvasRef} aria-hidden className="absolute left-0 top-0" />
       {/* The pond's phosphor glow. */}

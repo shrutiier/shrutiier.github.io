@@ -6,7 +6,7 @@ import RevealOnScroll from "@/components/RevealOnScroll";
 export const metadata = { title: "about · shrutiier" };
 
 // About me, opened from the name on the home page. Laid out like the project pages: a Back link,
-// the green serif title, then a few short paragraphs.
+// the serif title, then a few short paragraphs.
 export default function AboutPage() {
   return (
     <main className="flex flex-col min-h-screen w-full">
@@ -21,7 +21,9 @@ export default function AboutPage() {
               style={{
                 fontFamily: "var(--font-ibm-plex-serif), serif",
                 fontWeight: 700,
-                color: "var(--accent)",
+                // color: "var(--accent)", // the green, before the site went black and white
+                color: "var(--foreground)",
+                // color: "color-mix(in srgb, var(--accent) 72%, black)", // a darker green than the accent (tried, went back)
               }}
             >
               about
@@ -40,7 +42,7 @@ export default function AboutPage() {
                 href="https://x.com/shrutiier"
                 target="_blank"
                 rel="noreferrer"
-                className="underline underline-offset-4 transition-colors hover:text-accent-muted"
+                className="underline underline-offset-4 transition-colors hover:text-foreground"
               >
                 X
               </a>
@@ -51,7 +53,7 @@ export default function AboutPage() {
               See my{" "}
               <Link
                 href="/"
-                className="underline underline-offset-4 transition-colors hover:text-accent-muted"
+                className="underline underline-offset-4 transition-colors hover:text-foreground"
               >
                 work
               </Link>
@@ -60,14 +62,14 @@ export default function AboutPage() {
                 href="https://www.linkedin.com/in/shrutiiyer17/"
                 target="_blank"
                 rel="noreferrer"
-                className="underline underline-offset-4 transition-colors hover:text-accent-muted"
+                className="underline underline-offset-4 transition-colors hover:text-foreground"
               >
                 LinkedIn
               </a>{" "}
               or by{" "}
               <a
                 href="mailto:shrutiiyer17@gmail.com"
-                className="underline underline-offset-4 transition-colors hover:text-accent-muted"
+                className="underline underline-offset-4 transition-colors hover:text-foreground"
               >
                 mail
               </a>

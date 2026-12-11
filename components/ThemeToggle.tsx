@@ -19,7 +19,8 @@ export default function ThemeToggle() {
       onClick={toggleTheme}
       aria-label={`Switch to ${next} mode`}
       title={`Switch to ${next} mode`}
-      className="rounded-lg px-1.5 py-1 text-accent-muted transition-colors hover:text-accent"
+      // (was text-accent-muted: green) the footer's grey, like the links beside it
+      className="rounded-lg px-1.5 py-1 transition-colors hover:text-foreground"
     >
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
     </button>

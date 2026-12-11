@@ -31,6 +31,13 @@ const POND_CORNER = 0.22; // a tighter corner radius
 // How far in from the outline the picture starts to dissolve, as a share of the height.
 // const POND_FADE = 0.26;
 const POND_FADE = 0.22; // a slightly narrower fade at the rim
+// STONE_RIM: a rim of flat stones round the pond, with plants spilling over it, after the round
+// garden-pond inspo but kept rectangular. Off brings back the edge that dissolves dot by dot.
+const STONE_RIM = false; // tried 2026-12-11 and taken off; set true to bring the stones and plants back
+// As shares of the pond's height: the room left outside the stones for plants to spill into, how
+// deep the stones are, and the rim's outer corner radius (tighter than the pond's, to read rectangular).
+// const RIM = { margin: 0.07, width: 0.085, corner: 0.12 };
+const RIM = { margin: 0.07, width: 0.1, corner: 0.12 }; // deeper stones, so their shapes read
 // The rounded pond reuses the wide pond's layout of pads and rocks, drawn this far in towards
 // the middle so they sit in the water rather than out in the faded rim.
 const ROUND_PULL = POND_ASPECT >= 1.4 ? 0.93 : 0.74;
@@ -65,6 +72,204 @@ function pondEdge(x: number, y: number, W: number, H: number) {
     ny = Math.sign(dy) || 1;
   }
   return { d, nx, ny };
+}
+/** The stone rim's sizes in cells for a pond H cells tall. */
+function rimSize(H: number) {
+  return { m: RIM.margin * H, T: RIM.width * H, rc: RIM.corner * H };
+}
+/** Signed distance to a rounded rectangle centred in a W×H box, inset by `inset`. Negative inside. */
+function insetBoxDist(x: number, y: number, W: number, H: number, inset: number, rc: number) {
+  const qx = Math.abs(x - W / 2) - (W / 2 - inset - rc);
+  const qy = Math.abs(y - H / 2) - (H / 2 - inset - rc);
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rc;
+}
+/** Walks a rounded rectangle's outline clockwise from its top edge: point and outward normal at arc length s. */
+function roundedPath(cx: number, cy: number, hw: number, hh: number, r: number) {
+  const sx = 2 * (hw - r),
+    sy = 2 * (hh - r),
+    arc = (Math.PI / 2) * r;
+  const parts: ((t: number) => { x: number; y: number; nx: number; ny: number })[] = [];
+  const lens: number[] = [];
+  const line = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    nx: number,
+    ny: number,
+    len: number
+  ) => {
+    parts.push((t) => ({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, nx, ny }));
+    lens.push(len);
+  };
+  const corner = (ax: number, ay: number, a0: number) => {
+    parts.push((t) => {
+      const a = a0 + (t * Math.PI) / 2;
+      return { x: ax + Math.cos(a) * r, y: ay + Math.sin(a) * r, nx: Math.cos(a), ny: Math.sin(a) };
+    });
+    lens.push(arc);
+  };
+  line(cx - hw + r, cy - hh, cx + hw - r, cy - hh, 0, -1, sx);
+  corner(cx + hw - r, cy - hh + r, -Math.PI / 2);
+  line(cx + hw, cy - hh + r, cx + hw, cy + hh - r, 1, 0, sy);
+  corner(cx + hw - r, cy + hh - r, 0);
+  line(cx + hw - r, cy + hh, cx - hw + r, cy + hh, 0, 1, sx);
+  corner(cx - hw + r, cy + hh - r, Math.PI / 2);
+  line(cx - hw, cy + hh - r, cx - hw, cy - hh + r, -1, 0, sy);
+  corner(cx - hw + r, cy - hh + r, Math.PI);
+  const length = lens.reduce((a, b) => a + b, 0);
+  const at = (s: number) => {
+    let d = ((s % length) + length) % length;
+    for (let k = 0; k < parts.length; k++) {
+      if (d <= lens[k] || k === parts.length - 1) return parts[k](Math.min(1, d / lens[k]));
+      d -= lens[k];
+    }
+    return parts[0](0);
+  };
+  return { length, at };
+}
+/** The rim's centre line. */
+function rimPath(W: number, H: number) {
+  const { m, T, rc } = rimSize(H);
+  return roundedPath(W / 2, H / 2, W / 2 - m - T / 2, H / 2 - m - T / 2, Math.max(1, rc - T / 2));
+}
+/** The stones: flat slabs of different lengths along the rim, lit from the top left, with gaps for mortar. */
+function drawRim(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  const { T } = rimSize(H);
+  const path = rimPath(W, H);
+  const rnd = mulberry32(7);
+  let s = rnd() * T;
+  const end = s + path.length;
+  ctx.lineJoin = "round";
+  while (s < end - T * 0.9) {
+    // let len = T * (1 + rnd() * 0.9); — read as even square tiles
+    // let len = T * (1.15 + rnd() * 1.2); // longer and more varied, like laid stones — read as slabs
+    let len = T * (0.95 + rnd() * 0.85); // chunkier stones
+    if (end - (s + len) < T * 0.9) len = end - s - 1.3; // the last stone closes the ring
+    // const th = (T / 2) * (0.8 + rnd() * 0.2);
+    const th = (T / 2) * (0.78 + rnd() * 0.3); // some stones deeper than others, as in the inspo
+    // const lum = 0.42 + rnd() * 0.3;
+    // const lum = 0.3 + rnd() * 0.45; // a wider range of tones from stone to stone
+    const lum = 0.24 + rnd() * 0.56; // wider still: each stone clearly its own tone, as in the inspo
+    const steps = Math.max(2, Math.ceil(len / 2));
+    const outer: Point[] = [];
+    const inner: Point[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const p = path.at(s + (len * i) / steps);
+      // Narrower towards both ends, so each stone has rounded ends like a pebble, not square ones.
+      const w = th * (0.62 + 0.38 * Math.sqrt(Math.sin((Math.PI * i) / steps)));
+      outer.push({ x: p.x + p.nx * w, y: p.y + p.ny * w });
+      inner.push({ x: p.x - p.nx * w, y: p.y - p.ny * w });
+    }
+    /* Before: a straight-sided slab, lit face shifted up-left over a shaded copy (read as tiles).
+    // const slab = new Path2D();
+    // slab.moveTo(outer[0].x, outer[0].y);
+    // for (const q of outer.slice(1)) slab.lineTo(q.x, q.y);
+    // for (const q of inner.reverse()) slab.lineTo(q.x, q.y);
+    // slab.closePath();
+    // // The shaded underside, then the lit face shifted up and left over it.
+    // ctx.fillStyle = ctx.strokeStyle = grey(lum * 0.55);
+    // ctx.lineWidth = 1.6; // (was 1) softer, rounder corners
+    // ctx.fill(slab);
+    // ctx.stroke(slab);
+    // ctx.save();
+    // ctx.clip(slab);
+    // ctx.translate(-T * 0.12, -T * 0.12);
+    // ctx.fillStyle = grey(lum);
+    // ctx.fill(slab);
+    // ctx.restore();
+    */
+    // An uneven, rounded stone: the slab's corners nudged at random, then smoothed through their
+    // midpoints, as the pond's rocks are.
+    const pts = [...outer, ...inner.reverse()].map((q) => ({
+      x: q.x + (rnd() - 0.5) * T * 0.22,
+      y: q.y + (rnd() - 0.5) * T * 0.22,
+    }));
+    const n = pts.length;
+    const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const stone = new Path2D();
+    const m0 = mid(pts[n - 1], pts[0]);
+    stone.moveTo(m0.x, m0.y);
+    for (let k = 0; k < n; k++) {
+      const m = mid(pts[k], pts[(k + 1) % n]);
+      stone.quadraticCurveTo(pts[k].x, pts[k].y, m.x, m.y);
+    }
+    const d = T * 0.16; // how wide the lit and shaded edges are
+    ctx.save();
+    ctx.clip(stone);
+    // Shaded edge (bottom right), then the face, then a lit edge along the top left.
+    ctx.fillStyle = grey(lum * 0.4); // (was 0.5)
+    ctx.fill(stone);
+    ctx.translate(-d, -d);
+    ctx.fillStyle = grey(Math.min(1, lum * 1.3)); // (was 1.12)
+    ctx.fill(stone);
+    ctx.clip(stone); // the face is what's left inside both the stone and its lit copy...
+    ctx.translate(d * 1.7, d * 1.7);
+    ctx.fillStyle = grey(lum * 0.82); // ...short of a strip along the top left, which stays lit
+    ctx.fill(stone);
+    ctx.restore();
+    // A few pits and cracks in the face.
+    ctx.fillStyle = grey(lum * 0.55);
+    for (let k = 0; k < 2 + Math.floor(rnd() * 3); k++) {
+      const q = path.at(s + len * (0.2 + rnd() * 0.6));
+      const o = (rnd() - 0.5) * th;
+      ctx.fillRect(Math.round(q.x - q.nx * o), Math.round(q.y - q.ny * o), 1, 1);
+    }
+    s += len + 1.3; // a mortar gap
+  }
+}
+/** Leafy plants spilling over the stones, into the water and out past the rim. */
+function drawPlants(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  const path = rimPath(W, H);
+  const rnd = mulberry32(19);
+  // Where along the rim (as a share of the way round, clockwise from the top left) and how big.
+  const clusters: [number, number, boolean][] = [
+    [0.86, 0.22, false], // the left side, the biggest
+    [0.79, 0.14, false], // round the bottom-left corner
+    [0.24, 0.16, false], // the top-right corner
+    [0.6, 0.11, false], // bottom middle
+    [0.42, 0.1, true], // a clump of grass on the right
+  ];
+  for (const [at, size, grass] of clusters) {
+    const p = path.at(at * path.length);
+    const R = size * H;
+    const tx = -p.ny,
+      ty = p.nx; // along the rim
+    if (grass) {
+      ctx.lineWidth = 1;
+      for (let k = 0; k < 14; k++) {
+        const a = Math.atan2(-p.ny, -p.nx) + (rnd() - 0.5) * 2.4;
+        const l = R * (0.6 + rnd() * 0.6);
+        ctx.strokeStyle = grey(0.5 + rnd() * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.quadraticCurveTo(
+          p.x + Math.cos(a) * l * 0.6 + tx * (rnd() - 0.5) * 3,
+          p.y + Math.sin(a) * l * 0.6 + ty * (rnd() - 0.5) * 3,
+          p.x + Math.cos(a) * l,
+          p.y + Math.sin(a) * l
+        );
+        ctx.stroke();
+      }
+      continue;
+    }
+    // Two layers: darker leaves behind, brighter ones on top, so the clump has depth.
+    const count = Math.round(34 * (size / 0.2));
+    for (const front of [false, true]) {
+      for (let k = 0; k < count; k++) {
+        const u = (rnd() * 2 - 1) * R; // along the rim
+        const v = (rnd() * 2 - 1) * R * 0.62; // across it, into the water and out
+        const x = p.x + tx * u + p.nx * v;
+        const y = p.y + ty * u + p.ny * v;
+        if (Math.hypot(u, v / 0.62) > R) continue;
+        const len = H * (0.016 + rnd() * 0.014);
+        ctx.fillStyle = grey(front ? 0.58 + rnd() * 0.32 : 0.28 + rnd() * 0.16);
+        ctx.beginPath();
+        ctx.ellipse(x, y, len, len * 0.62, rnd() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
 }
 // const CELL = 4; // CSS pixels per cell
 const CELL = 3; // CSS pixels per cell: smaller dots (K scales everything else to match)
@@ -113,27 +318,164 @@ export const SCHEMES: Record<"dark" | "light", { stops: [number, RGB][]; backgro
 export type Scheme = { palette: RGB[]; background: RGB; light: boolean };
 
 /**
+ * COLOR: true paints the pond (and the vinyl player, which shares this switch) in colour: teal water,
+ * leaf-green pads, pink lotus flowers, stone rocks and the koi in their own colours.
+ * false is the monochrome greens the site used up to commit cdec22a, kept exactly as they were.
+ */
+// export const COLOR = false; // back to the greens (2026-12-11); the colour palettes below are kept
+export const COLOR = true; // colour again (2026-12-11), dark water after the room pond
+// GREEN_POND: with COLOR on, the water, pads and rocks go back to the original greens; only the
+// koi keep their own colours and the lotuses stay pink (2026-12-12). Off: the coloured water.
+export const GREEN_POND = true;
+// How strongly the green pond's lotuses show over the water (1 = solid pink).
+const FLOWER_OPACITY = 0.85;
+// The pond in black and white, all but the koi (2026-12-12).
+const GREY_WATER = true;
+type Stops = [number, RGB][];
+/** A LEVELS-long ramp through `stops`, dark to light on the dark page (pale to deep ink on paper). */
+export function ramp(stops: Stops, length = LEVELS): RGB[] {
+  return Array.from({ length }, (_, k) => {
+    const v = k / (length - 1);
+    let j = 0;
+    while (j < stops.length - 2 && v > stops[j + 1][0]) j++;
+    const [a, ca] = stops[j];
+    const [b, cb] = stops[j + 1];
+    const t = (v - a) / (b - a);
+    return ca.map((c, i) => Math.round(c + (cb[i] - c) * t)) as RGB;
+  });
+}
+const even = (...cols: RGB[]): Stops => cols.map((c, i) => [i / (cols.length - 1), c]);
+// The colour palettes, in the same order as the water levels: each runs from the deepest shadow
+// to the brightest light on the dark page, and from the palest wash to the deepest ink on paper.
+// The dark pond's water is shown at this opacity over the page (1 = solid); pads, flowers, rocks and
+// koi keep their full strength, so they stand out from it.
+// const WATER_OPACITY_DARK = 1; // the room's slate water, already dimmed, was shown solid
+// const WATER_OPACITY_DARK = 0.8;
+// const WATER_OPACITY_DARK = 0.65;
+// const WATER_OPACITY_DARK = 0.5; — read dull
+// const WATER_OPACITY_DARK = 0.6;
+// const WATER_OPACITY_DARK = 0.7; — too strong, the koi got lost in it
+const WATER_OPACITY_DARK = 0.52;
+// How bright the rippling light on the floor is on the coloured dark page (0.11 elsewhere).
+// const CAUSTIC_DARK = 0.22; — too faint
+const CAUSTIC_DARK = 0.34;
+// The coloured dark water, with its own darker shadows; off for the green pond.
+const DARK_WATER = COLOR && !GREEN_POND; // the room's water is already dimmed, so it's shown solid
+export const COLOR_STOPS = {
+  dark: {
+    // water: even([4, 10, 12], [8, 32, 38], [14, 70, 78], [36, 132, 134], [150, 228, 214]), // teal: read dull
+    // A clear blue, after the room pond's aqua: near black in the deeps for depth, a saturated
+    // mid blue, and bright sky-blue where the light catches.
+    // (First even([2, 7, 16], [8, 36, 70], [18, 96, 150], [64, 176, 226], [198, 240, 255]): a touch navy.)
+    // (Then even([3, 10, 18], [10, 50, 84], [22, 122, 170], [76, 198, 236], [204, 246, 255]): still dark and too blue.)
+    // A bright cyan-teal: lifted in the low and mid shades, where most of the water sits, so it reads lively.
+    // (Then even([4, 16, 20], [10, 74, 86], [20, 150, 164], [80, 220, 220], [210, 255, 250]): too saturated, too cyan.)
+    // A softer teal: greener and greyer than the cyan.
+    // (Then even([4, 12, 12], [12, 50, 50], [30, 104, 100], [88, 166, 154], [198, 234, 222]): a touch too green.)
+    // A soft cyan: the same gentle saturation, turned a little bluer.
+    // (Then even([4, 12, 14], [12, 48, 56], [28, 102, 114], [84, 166, 178], [196, 234, 240]): cyan, but too deep.)
+    // A light cyan: every shade lifted, so even the shaded water reads pale and airy.
+    // (Then even([8, 22, 26], [28, 86, 98], [66, 156, 174], [136, 214, 228], [220, 248, 252]): light cyan.)
+    // The room pond's water (branch room-homepage, Room.tsx WATER_STOPS): a muted slate blue with pale icy glints.
+    // water: even([4, 8, 14], [12, 25, 40], [30, 55, 84], [76, 108, 142], [184, 204, 224]), // room's slate blue
+    // Clear turquoise, sampled from the stone-rimmed koi pond inspo: deep teal, turquoise, pale aqua.
+    // (Then even([4, 26, 32], [12, 89, 105], [40, 132, 146], [72, 167, 176], [176, 234, 236]): the stone-rimmed pond's turquoise.)
+    // Sunlit jade teal, sampled from the koi photo: deep green-teal, jade, and mint-white where the light webs.
+    // (First even([4, 40, 40], [11, 84, 76], [22, 104, 94], [52, 140, 124], [200, 245, 228]): too dark and muted.)
+    // water: even([6, 58, 56], [14, 112, 102], [28, 146, 128], [90, 206, 180], [232, 255, 244]),
+    // The deepest shade is the page's own black (#090909), so the rim dissolves into the page as
+    // seamlessly as the light pond does into the paper. (It was a deep teal, which left a dark ring.)
+    // (Then even([9, 9, 9], [14, 112, 102], [28, 146, 128], [90, 206, 180], [232, 255, 244]): dull at 50%.)
+    // Brighter and clearer: a fresh aqua-turquoise, so it stays lively seen through the page.
+    // (Then even([9, 9, 9], [16, 168, 168], [36, 214, 204], [130, 244, 228], [244, 255, 252]): still muted,
+    // since most of the water sits in the two shades just above black.)
+    // Those low shades are now a clear, bright aqua, so the open water itself reads fresh.
+    // (Then [0, [9, 9, 9]], [0.1, [30, 196, 200]], ...: fresh, but a hard step up from black at the rim.)
+    // An extra deep-teal step between the black and the aqua, so the rim fades gradually.
+    water: [
+      [0, [9, 9, 9]],
+      [0.06, [12, 70, 76]],
+      [0.14, [30, 196, 200]],
+      [0.3, [64, 226, 222]],
+      [0.6, [150, 248, 236]],
+      [1, [246, 255, 252]],
+    ],
+    pad: even([5, 10, 3], [18, 42, 8], [42, 94, 20], [92, 162, 48], [192, 238, 142]), // leaf green
+    flower: even([12, 5, 9], [56, 16, 34], [136, 44, 82], [228, 112, 152], [255, 208, 224]), // lotus pink
+    rock: even([8, 8, 8], [34, 32, 30], [72, 68, 62], [132, 126, 116], [212, 206, 194]), // stone
+  },
+  light: {
+    water: even([226, 237, 235], [176, 216, 214], [94, 172, 172], [24, 112, 118], [8, 58, 66]),
+    pad: even([229, 233, 212], [196, 218, 158], [134, 182, 70], [71, 138, 0], [34, 70, 0]),
+    // flower: even([246, 228, 234], [238, 188, 206], [222, 120, 160], [182, 54, 100], [112, 22, 56]), // read dark magenta
+    // A light pink: even the deepest ink stays a soft rose rather than magenta.
+    flower: even(
+      [250, 238, 242],
+      [248, 218, 228],
+      [244, 192, 210],
+      [236, 160, 188],
+      [218, 122, 158]
+    ),
+    rock: even([238, 236, 232], [206, 200, 192], [152, 144, 134], [98, 92, 84], [50, 46, 42]),
+  },
+} satisfies Record<"dark" | "light", Record<string, Stops>>;
+
+/**
  * Koi colours, in both schemes (the dark pond uses a dimmer set, see KOI_DARK). Each variety is a short ladder, darkest
  * (the shaded flank) to lightest (the sunlit back), and these are appended to the palette after
  * the LEVELS water tones: a cell's level is LEVELS + KOI_STEPS * kind + step.
  */
 export const KOI_STEPS = 6;
-/* The koi in their own colours (white, red, sumi black, gold), before they went green:
-const KOI: RGB[][] = [
-  [[118, 138, 182], [160, 177, 212], [204, 215, 236], [234, 240, 250], [250, 252, 255], [255, 255, 255]], // showa: white patches, cool-shadowed
-  [[140, 0, 16], [190, 0, 20], [232, 6, 26], [255, 24, 30], [255, 52, 38], [255, 88, 62]], // showa: vivid red patches
-  [[6, 6, 8], [14, 14, 18], [24, 24, 30], [36, 36, 44], [52, 52, 62], [74, 74, 86]], // showa: sumi, lacquer black
-  [[176, 60, 0], [222, 96, 0], [252, 132, 0], [255, 164, 0], [255, 190, 12], [255, 216, 64]], // golden ogon: saturated orange-gold
+// The koi in their own colours (white, red, sumi black, gold), used when COLOR is on:
+const KOI_COLOR: RGB[][] = [
+  [
+    [118, 138, 182],
+    [160, 177, 212],
+    [204, 215, 236],
+    [234, 240, 250],
+    [250, 252, 255],
+    [255, 255, 255],
+  ], // showa: white patches, cool-shadowed
+  [
+    [140, 0, 16],
+    [190, 0, 20],
+    [232, 6, 26],
+    [255, 24, 30],
+    [255, 52, 38],
+    [255, 88, 62],
+  ], // showa: vivid red patches
+  [
+    [6, 6, 8],
+    [14, 14, 18],
+    [24, 24, 30],
+    [36, 36, 44],
+    [52, 52, 62],
+    [74, 74, 86],
+  ], // showa: sumi, lacquer black
+  [
+    [176, 60, 0],
+    [222, 96, 0],
+    [252, 132, 0],
+    [255, 164, 0],
+    [255, 190, 12],
+    [255, 216, 64],
+  ], // golden ogon: saturated orange-gold
 ];
 // The same koi seen at night: a little dimmer, so they glow in the dark pond rather than glare,
 // and the sumi lifted to a deep blue-grey, since true black would vanish into the dark water.
-const KOI_DARK: RGB[][] = [
-  KOI[0].map((c) => c.map((v) => Math.round(v * 0.86)) as RGB),
-  KOI[1].map((c) => c.map((v) => Math.round(v * 0.9)) as RGB),
-  [[22, 24, 32], [32, 35, 46], [44, 48, 62], [58, 63, 80], [76, 82, 100], [98, 105, 124]],
-  KOI[3].map((c) => c.map((v) => Math.round(v * 0.9)) as RGB),
+const KOI_COLOR_DARK: RGB[][] = [
+  KOI_COLOR[0].map((c) => c.map((v) => Math.round(v * 0.86)) as RGB),
+  KOI_COLOR[1].map((c) => c.map((v) => Math.round(v * 0.9)) as RGB),
+  [
+    [22, 24, 32],
+    [32, 35, 46],
+    [44, 48, 62],
+    [58, 63, 80],
+    [76, 82, 100],
+    [98, 105, 124],
+  ],
+  KOI_COLOR[3].map((c) => c.map((v) => Math.round(v * 0.9)) as RGB),
 ];
-*/
 // The koi in the pond's greens: the same fish and the same markings, each colour now a green of
 // its own brightness (white the palest, red a mid green, sumi the deepest), so the spots still read.
 const ladder = (a: RGB, b: RGB): RGB[] =>
@@ -185,7 +527,23 @@ const KOI_DIRS = [
 // Darkening would mean less ink, and the shadows would print as pale, almost white, patches.
 const SHADOW_INK = 0.6;
 
+// Where the colour ramps start in the palette (COLOR only): after the water levels and the koi.
+export const PAD_BASE = LEVELS + 4 * KOI_STEPS;
+export const FLOWER_BASE = PAD_BASE + LEVELS;
+export const ROCK_BASE = FLOWER_BASE + LEVELS;
+// BW: the pond in black and white: every shade of its palette turned to the grey of the same
+// brightness, so the water, pads, koi and their markings keep their contrast. Off: the greens.
+// export const BW = true;
+export const BW = false; // colour instead (2026-12-11)
+const toGrey = (c: RGB): RGB => {
+  const l = Math.round(0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]);
+  return [l, l, l];
+};
 export function makeScheme(theme: "dark" | "light"): Scheme {
+  const scheme = makeColourScheme(theme);
+  return BW ? { ...scheme, palette: scheme.palette.map(toGrey) } : scheme;
+}
+function makeColourScheme(theme: "dark" | "light"): Scheme {
   const { stops, background } = SCHEMES[theme];
   const palette = Array.from({ length: LEVELS }, (_, k) => {
     const v = k / (LEVELS - 1);
@@ -197,7 +555,54 @@ export function makeScheme(theme: "dark" | "light"): Scheme {
     return ca.map((c, i) => Math.round(c + (cb[i] - c) * t)) as RGB;
   });
   const light = theme === "light";
-  return { palette: [...palette, ...(light ? KOI : KOI_DARK).flat()], background, light };
+  if (!COLOR)
+    return { palette: [...palette, ...(light ? KOI : KOI_DARK).flat()], background, light };
+  // In colour: the water's own ramp, the koi, then a ramp each for pads, flowers and rocks
+  // (at PAD_BASE, FLOWER_BASE and ROCK_BASE).
+  const c = COLOR_STOPS[theme];
+  // GREY_WATER: the whole pond in black and white (water, rocks, pads, leaves, lotuses); only the koi keep colour.
+  const water = GREY_WATER ? palette.map(toGrey) : palette;
+  if (GREEN_POND)
+    return {
+      palette: [
+        // ...palette,
+        ...water,
+        ...(light ? KOI_COLOR : KOI_COLOR_DARK).flat(),
+        // ...palette, // pads in the greens
+        ...(GREY_WATER ? water : palette), // pads and leaves: black and white with the water
+        // Lotuses: black and white with the water too; only the koi keep colour (2026-12-12).
+        ...(GREY_WATER
+          ? water
+          : ramp(c.flower).map(
+              (col, k) =>
+                col.map((v, i) =>
+                  Math.round(water[k][i] + (v - water[k][i]) * FLOWER_OPACITY)
+                ) as RGB
+            )),
+        // ...palette, // rocks in the greens
+        ...water, // rocks with the water
+      ],
+      background,
+      light,
+    };
+  return {
+    palette: [
+      ...(light
+        ? ramp(c.water)
+        : ramp(c.water).map(
+            (col) =>
+              col.map((v, i) =>
+                Math.round(background[i] + (v - background[i]) * WATER_OPACITY_DARK)
+              ) as RGB
+          )),
+      ...(light ? KOI_COLOR : KOI_COLOR_DARK).flat(),
+      ...ramp(c.pad),
+      ...ramp(c.flower),
+      ...ramp(c.rock),
+    ],
+    background,
+    light,
+  };
 }
 
 /** The theme the page is showing, from the class ThemeProvider puts on <html>. */
@@ -327,6 +732,11 @@ function bodyWidth(t: number) {
   return 1 - 0.85 * Math.pow((t - 0.22) / 0.78, 1.2);
 }
 
+/** Like grey, but tagged as a flower: brightness in red, the blue channel full (see the render). */
+function petal(l: number) {
+  const v = Math.round(Math.max(0, Math.min(1, l)) * 200);
+  return `rgba(${v},${v},255,1)`;
+}
 function grey(l: number, a = 1) {
   const v = Math.round(Math.max(0, Math.min(1, l)) * 255);
   return `rgba(${v},${v},${v},${a})`;
@@ -608,21 +1018,24 @@ function makePads(W: number, H: number, rand: () => number): Pad[] {
   add(0.55, 0.84, 0.055, "pad", true);
   add(0.41, 0.18, 0.045, "flower", true);
   add(0.3, 0.7, 0.04, "flower");
-  add(0.14, 0.52, 0.035, "flower");
-  // A loose flower in the lower left with no pad, drifting and turning on the ripples.
-  pads.push({
-    x: 0.19 * W,
-    y: 0.64 * H,
-    vx: 0,
-    vy: 0,
-    angle: drand() * Math.PI * 2,
-    spin: 0.0008,
-    r: 0.05 * H * POND_SCALE,
-    lum: 0.5,
-    flower: true,
-    glow: 0.72,
-    bare: true,
-  });
+  // add(0.14, 0.52, 0.035, "flower"); // the middle of the left side: removed (2026-12-12)
+  // The loose drifting flower, mid-left: removed (2026-12-12).
+  // // A loose flower in the lower left with no pad, drifting and turning on the ripples.
+  // pads.push({
+  //   x: 0.19 * W,
+  //   y: 0.64 * H,
+  //   vx: 0,
+  //   vy: 0,
+  //   angle: drand() * Math.PI * 2,
+  //   spin: 0.0008,
+  //   r: 0.05 * H * POND_SCALE,
+  //   lum: 0.5,
+  //   flower: true,
+  //   glow: 0.72,
+  //   bare: true,
+  // });
+  // One lotus in the bottom right, past the rocks.
+  add(0.82, 0.8, 0.05, "flower");
   return pads;
 }
 
@@ -633,7 +1046,7 @@ function drawPad(ctx: CanvasRenderingContext2D, p: Pad) {
   if (!p.flower) return;
   // A lotus flower: pointed petals round a bright centre.
   const fr = p.r * 0.6;
-  ctx.fillStyle = grey(p.glow);
+  ctx.fillStyle = petal(p.glow);
   for (let k = 0; k < 6; k++) {
     const a = p.angle * 0.5 + (k / 6) * Math.PI * 2;
     ctx.beginPath();
@@ -648,7 +1061,7 @@ function drawPad(ctx: CanvasRenderingContext2D, p: Pad) {
     );
     ctx.fill();
   }
-  ctx.fillStyle = grey(0.78 * p.glow);
+  ctx.fillStyle = petal(0.78 * p.glow);
   ctx.beginPath();
   ctx.arc(x, y, fr * 0.28, 0, Math.PI * 2);
   ctx.fill();
@@ -1063,11 +1476,15 @@ export default function Pond() {
     const rockCanvas = document.createElement("canvas");
     const leafCanvas = document.createElement("canvas");
     const wakeCanvas = document.createElement("canvas");
+    const stoneCanvas = document.createElement("canvas");
+    const plantCanvas = document.createElement("canvas");
     const fctx = fishCanvas.getContext("2d", { willReadFrequently: true });
     const rctx = rockCanvas.getContext("2d", { willReadFrequently: true });
     const lctx = leafCanvas.getContext("2d", { willReadFrequently: true });
     const wctx = wakeCanvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx || !bctx || !fctx || !rctx || !lctx || !wctx) return;
+    const sctx = stoneCanvas.getContext("2d", { willReadFrequently: true });
+    const pctx = plantCanvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx || !bctx || !fctx || !rctx || !lctx || !wctx || !sctx || !pctx) return;
 
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const rand = mulberry32(42);
@@ -1092,6 +1509,10 @@ export default function Pond() {
     let fish: Fish[] = [];
     let fishPx = new Uint8ClampedArray(0);
     let rockPx = new Uint8ClampedArray(0);
+    let stonePx = new Uint8ClampedArray(0);
+    let plantPx = new Uint8ClampedArray(0);
+    let rimDist = new Float32Array(0); // distance to the stone rim's outer edge, negative inside
+    let rimT = 0; // how deep the stones are, in cells
     let leafPx = new Uint8ClampedArray(0);
     let wakePx = new Uint8ClampedArray(0);
     let lastSprite = -Infinity;
@@ -1117,7 +1538,15 @@ export default function Pond() {
       W = nextW;
       H = nextH;
       S = nextS;
-      for (const c of [bloom, fishCanvas, rockCanvas, leafCanvas, wakeCanvas]) {
+      for (const c of [
+        bloom,
+        fishCanvas,
+        rockCanvas,
+        leafCanvas,
+        wakeCanvas,
+        stoneCanvas,
+        plantCanvas,
+      ]) {
         c.width = W;
         c.height = H;
       }
@@ -1141,6 +1570,21 @@ export default function Pond() {
         buildRocks(W, H).map((k) => (POND_ROUND ? { ...k, ...pullIn(k, W, H) } : k))
       );
       rockPx = rctx.getImageData(0, 0, W, H).data;
+      // The stone rim and its plants never move either.
+      sctx.clearRect(0, 0, W, H);
+      pctx.clearRect(0, 0, W, H);
+      if (STONE_RIM) {
+        drawRim(sctx, W, H);
+        drawPlants(pctx, W, H);
+        const { m, T, rc } = rimSize(H);
+        rimT = T;
+        rimDist = new Float32Array(W * H);
+        for (let y = 0; y < H; y++)
+          for (let x = 0; x < W; x++)
+            rimDist[y * W + x] = insetBoxDist(x + 0.5, y + 0.5, W, H, m, rc);
+      }
+      stonePx = sctx.getImageData(0, 0, W, H).data;
+      plantPx = pctx.getImageData(0, 0, W, H).data;
       image = bctx.createImageData(W, H);
       lastSprite = -Infinity;
 
@@ -1150,7 +1594,11 @@ export default function Pond() {
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           let e: number;
-          if (POND_ROUND) {
+          if (STONE_RIM) {
+            // Solid up to the stones' outer edge, and wherever a plant spills past it.
+            const i = y * W + x;
+            e = rimDist[i] < 0 || plantPx[i * 4 + 3] > 128 ? 1 : 0;
+          } else if (POND_ROUND) {
             // Full inside, dissolving over a band just inside the outline.
             e = Math.max(0, Math.min(1, -pondEdge(x + 0.5, y + 0.5, W, H).d / (POND_FADE * H)));
           } else {
@@ -1766,7 +2214,10 @@ export default function Pond() {
           const e = (Math.sqrt(f2) - Math.sqrt(f1)) / lineWidth;
           const caustic = Math.exp(-e * e * 1.4) * 0.85 + Math.exp(-e * 0.7) * 0.15;
 
-          let L = floor[si] + caustic * 0.11;
+          // let L = floor[si] + caustic * 0.11;
+          // The light rippling on the floor: brighter on the coloured dark page, like sun on clear water.
+          let L =
+            floor[si] + caustic * (COLOR && !GREEN_POND && !scheme.light ? CAUSTIC_DARK : 0.11);
 
           // Shadows on the floor, cast down and to the right. `shade` is how much light gets through.
           let shade = 1;
@@ -1774,15 +2225,19 @@ export default function Pond() {
           const shy = sy - shadowY;
           if (shx >= 0 && shy >= 0) {
             const k = (shy * W + shx) * 4;
-            shade *= 1 - (fishPx[k + 3] / 255) * (scheme.light ? 0.78 : 0.62);
-            shade *= 1 - (rockPx[k + 3] / 255) * 0.21;
+            // (Dark mode was 0.62 for fish and 0.21 for rocks; darkened.)
+            shade *= 1 - (fishPx[k + 3] / 255) * (scheme.light ? 0.78 : DARK_WATER ? 0.8 : 0.62);
+            shade *= 1 - (rockPx[k + 3] / 255) * (scheme.light || !DARK_WATER ? 0.21 : 0.4);
           }
           const lsx = x - shadowX;
           const lsy = y - shadowY;
-          if (lsx >= 0 && lsy >= 0 && leafPx[(lsy * W + lsx) * 4 + 3] > 128) shade *= 0.55;
+          if (lsx >= 0 && lsy >= 0 && leafPx[(lsy * W + lsx) * 4 + 3] > 128)
+            shade *= scheme.light || !DARK_WATER ? 0.55 : 0.32; // (dark mode was 0.55; darkened)
           if (shade < 1) L = scheme.light ? L + (SHADOW_INK - L) * (1 - shade) : L * shade;
 
+          let part = 0; // what the cell shows, for the colour ramps: 0 water, 1 pad, 2 flower, 3 rock
           const ra = rockPx[si * 4 + 3] / 255;
+          if (ra > 0.5) part = 3;
           if (ra > 0.3) {
             L += ((rockPx[si * 4] / 255) * (0.8 + caustic * 0.5) - L) * Math.min(1, ra * 1.4);
             if (scheme.light) L = Math.min(1, L + 0.16 * Math.min(1, ra * 1.4)); // more ink on paper, so rocks read
@@ -1861,13 +2316,46 @@ export default function Pond() {
 
           // Leaves float on the surface, so they are not refracted.
           if (leafPx[i * 4 + 3] > 128) {
-            L = (leafPx[i * 4] / 255) * (0.9 + caustic * 0.1);
+            const flower = leafPx[i * 4 + 2] - leafPx[i * 4] > 40;
+            part = flower ? 2 : 1;
+            // (Petals carry their brightness at 200/255, to leave room for the tag.)
+            L = (leafPx[i * 4] / (flower ? 200 : 255)) * (0.9 + caustic * 0.1);
             if (scheme.light) L = Math.min(1, L * 1.2 + 0.16); // pads and leaves: more ink on paper, so they read
             koiKind = -1;
           }
 
+          if (STONE_RIM) {
+            const rd = rimDist[i];
+            if (plantPx[i * 4 + 3] > 128) {
+              L = (plantPx[i * 4] / 255) * (0.92 + caustic * 0.08);
+              if (scheme.light) L = Math.min(1, L * 1.15 + 0.12);
+              part = 1;
+              koiKind = -1;
+            } else if (rd > -rimT) {
+              // On the rim: a stone, with a little grain, or the dark mortar between stones.
+              L =
+                stonePx[i * 4 + 3] > 128
+                  ? (stonePx[i * 4] / 255) * (0.94 + 0.12 * (hash(x * 1.7, y * 2.3) - 0.5))
+                  : 0.1;
+              // if (scheme.light) L = Math.min(1, L + 0.12); — on paper that inked the lit edges darkest
+              // On paper, more brightness means more ink, so the stones are flipped: lit edges stay
+              // pale, the shaded edges and the mortar take the ink.
+              if (scheme.light) L = 0.12 + (1 - L) * 0.82;
+              part = 3;
+              koiKind = -1;
+            } else {
+              // The water just inside the stones lies in their shade, which gives the pond its depth.
+              const t = Math.min(1, (-rd - rimT) / (0.07 * H));
+              L = scheme.light ? L + (SHADOW_INK - L) * (1 - t) * 0.5 : L * (0.5 + 0.5 * t);
+            }
+          }
           const on = vignette[i];
-          L *= 0.45 + 0.55 * on;
+          // L *= 0.45 + 0.55 * on;
+          // On the coloured dark page the water dims all the way to the page's black at the rim
+          // (its deepest shade), so it melts away as seamlessly as the light pond does into paper.
+          // L *= COLOR && !scheme.light ? on : 0.45 + 0.55 * on;
+          // (Squared, so the last dots before the rim are already near black: a softer fade.)
+          L *= COLOR && !GREEN_POND && !scheme.light ? on * on : 0.45 + 0.55 * on;
 
           const n = BAYER[(y & 3) * 4 + (x & 3)];
           let k = on <= n ? 0 : Math.max(0, Math.min(last, Math.floor(L * last + n)));
@@ -1883,6 +2371,8 @@ export default function Pond() {
               Math.min(KOI_STEPS - 1, Math.floor(koiT * (KOI_STEPS - 1) + 0.5 + (n - 0.5) * 0.5))
             );
             k = LEVELS + koiKind * KOI_STEPS + step;
+          } else if (COLOR && k > 0 && part) {
+            k += [0, PAD_BASE, FLOWER_BASE, ROCK_BASE][part];
           }
           levels[i] = k;
           const col = scheme.palette[k];

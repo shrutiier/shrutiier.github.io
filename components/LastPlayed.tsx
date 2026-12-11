@@ -133,7 +133,7 @@ export default function LastPlayed() {
         rel="noreferrer"
         title={full}
         aria-label={`last played: ${full}`}
-        className="group inline-flex items-center gap-2 text-[14px] text-foreground hover:text-accent-muted transition-colors max-w-full" // as the project titles (was text-accent-muted, hover:text-accent)
+        className="group inline-flex items-center gap-2 text-[14px] text-foreground hover:text-muted-foreground transition-colors max-w-full" // as the project titles (was text-accent-muted, hover:text-accent)
       >
         {/* The note takes the link's colour now, so it changes with the text on hover.
           (It used to be pinned to the green tint.) */}
