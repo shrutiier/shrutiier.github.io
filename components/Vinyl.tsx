@@ -687,6 +687,7 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       // The width there is room for: the column, measured from the parent, since the deck's own
       // box is sized to fit the deck.
       const w = (TABLE ? wrap : wrap.parentElement!).getBoundingClientRect().width;
+      if (w < CELL * 8) return; // hidden or mid-navigation (0 wide): nothing to draw yet
       const room = Math.floor(w / CELL);
       const nextN = TABLE
         ? Math.max(40, room)

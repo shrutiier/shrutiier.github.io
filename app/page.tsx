@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Footer from "@/components/Footer";
 import Work from "@/components/Work";
 // import Art from "@/components/Photos"; // artworks hidden for now
@@ -33,7 +34,10 @@ export default function Home() {
                   color: "var(--accent)",
                 }}
               >
-                shruti iyer
+                {/* The name opens the about page. */}
+                <Link href="/about" className="transition-opacity hover:opacity-80">
+                  shruti iyer
+                </Link>
               </h1>
             </div>
             <p className="text-muted-foreground text-[15px] max-w-2xl">Product Designer</p>

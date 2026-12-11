@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GraduationCap, Microscope, Stethoscope, Zap } from "lucide-react";
+import { GraduationCap, Stethoscope, Zap } from "lucide-react"; // Microscope: for the hidden Human Factors row
 import type { CSSProperties } from "react";
 
 // Gap between one project appearing and the next.
@@ -34,15 +34,16 @@ export default function Work() {
       year: 2025,
       href: "/projects/nicmar",
     },
-    {
-      title: "Human Factors Research & Design",
-      // emoji: "🔬",
-      icon: Microscope,
-      description: "A clearer web presence",
-      role: "UX Designer",
-      year: 2024,
-      href: "/projects/hfrd",
-    },
+    // Hidden for now:
+    // {
+    //   title: "Human Factors Research & Design",
+    //   // emoji: "🔬",
+    //   icon: Microscope,
+    //   description: "A clearer web presence",
+    //   role: "UX Designer",
+    //   year: 2024,
+    //   href: "/projects/hfrd",
+    // },
   ];
 
   return (
