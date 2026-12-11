@@ -13,6 +13,14 @@ export const LASTFM_USER = process.env.NEXT_PUBLIC_LASTFM_USER ?? "";
 export const LASTFM_API_KEY = process.env.NEXT_PUBLIC_LASTFM_API_KEY ?? "";
 
 /**
+ * Where the latest Spotify song is published. Last.fm's API now needs a paid Pro account, so a
+ * scheduled GitHub Action (.github/workflows/now-playing.yml) asks Spotify every 15 minutes and
+ * saves the song as this file on the `now-playing` branch. It's public: just a song title.
+ */
+export const NOW_PLAYING_URL =
+  "https://raw.githubusercontent.com/shrutiier/shrutiier.github.io/now-playing/now-playing.json";
+
+/**
  * Shown until Last.fm answers — and permanently, if no API key is configured.
  *
  * With the API key configured this is only reached when Last.fm cannot be

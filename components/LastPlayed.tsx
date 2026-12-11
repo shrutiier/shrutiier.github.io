@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Music } from "lucide-react";
 import Vinyl from "./Vinyl";
-import { FALLBACK_TRACK, LASTFM_API_KEY, LASTFM_USER } from "@/utils/siteConfig";
+// import { FALLBACK_TRACK, LASTFM_API_KEY, LASTFM_USER } from "@/utils/siteConfig";
+import { FALLBACK_TRACK, NOW_PLAYING_URL } from "@/utils/siteConfig";
 
 type Track = {
   title: string;
@@ -11,11 +12,24 @@ type Track = {
   url: string;
 };
 
-const ENDPOINT = "https://ws.audioscrobbler.com/2.0/";
+// Last.fm, before its API needed a paid Pro account:
+// const ENDPOINT = "https://ws.audioscrobbler.com/2.0/";
+// const configured = Boolean(LASTFM_USER && LASTFM_API_KEY);
 const REFRESH_MS = 60_000;
 
-/** Whether Last.fm can be queried at all; without both values there is nothing to call. */
-const configured = Boolean(LASTFM_USER && LASTFM_API_KEY);
+/** The song comes from a file the Spotify job publishes, so there is always something to ask. */
+const configured = Boolean(NOW_PLAYING_URL);
+
+/** The Spotify job's file: { title, artist, url, nowPlaying, playedAt? }. */
+function parseSpotify(payload: unknown): Track | null {
+  const p = payload as { title?: unknown; artist?: unknown; url?: unknown };
+  if (typeof p?.title !== "string" || !p.title) return null;
+  return {
+    title: p.title,
+    artist: typeof p.artist === "string" ? p.artist : "",
+    url: typeof p.url === "string" && p.url.startsWith("https://") ? p.url : FALLBACK_TRACK.url,
+  };
+}
 
 /** The shape we actually read out of Last.fm's response, which is loosely typed JSON. */
 type LastfmTrack = {
@@ -24,6 +38,8 @@ type LastfmTrack = {
   artist?: { "#text"?: string };
 };
 
+// Kept for Last.fm, should it come back.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function parseTrack(payload: unknown): Track | null {
   const recent = (payload as { recenttracks?: { track?: LastfmTrack | LastfmTrack[] } })
     ?.recenttracks?.track;
@@ -41,10 +57,11 @@ function parseTrack(payload: unknown): Track | null {
 }
 
 /**
- * The last track scrobbled to Last.fm, linking out to it.
+ * The last song played on Spotify, linking out to it.
  *
- * Last.fm's read API is CORS-enabled, so this works straight from the browser and
- * needs no server — which matters, because the site is a static export. A failed
+ * A scheduled GitHub Action asks Spotify and publishes the song as a small public file,
+ * since the site is a static export with no server to hold Spotify's private sign-in.
+ * (It used to read Last.fm directly; that now needs a paid Pro account.) A failed
  * request leaves whatever was already showing rather than blanking the line.
  */
 export default function LastPlayed() {
@@ -59,9 +76,10 @@ export default function LastPlayed() {
     if (!configured) return;
 
     const controller = new AbortController();
-    const url =
-      `${ENDPOINT}?method=user.getrecenttracks&user=${encodeURIComponent(LASTFM_USER)}` +
-      `&api_key=${encodeURIComponent(LASTFM_API_KEY)}&format=json&limit=1`;
+    // const url =
+    //   `${ENDPOINT}?method=user.getrecenttracks&user=${encodeURIComponent(LASTFM_USER)}` +
+    //   `&api_key=${encodeURIComponent(LASTFM_API_KEY)}&format=json&limit=1`;
+    const url = NOW_PLAYING_URL;
 
     // If Last.fm never answers there is nothing to show, so drop back to the
     // configured track rather than leaving an empty gap in the footer. Only ever
@@ -79,7 +97,8 @@ export default function LastPlayed() {
           showFallback();
           return;
         }
-        const live = parseTrack(await response.json());
+        // const live = parseTrack(await response.json());
+        const live = parseSpotify(await response.json());
         if (live) setTrack(live);
         else showFallback();
       } catch {

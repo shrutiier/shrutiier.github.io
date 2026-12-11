@@ -1,0 +1,50 @@
+name: Update last played from Spotify
+
+# Every 15 minutes (GitHub often runs these late), plus a button to run it by hand.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: now-playing
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Ask Spotify for the latest song
+        run: node scripts/spotify-now-playing.mjs "$RUNNER_TEMP/now-playing.json"
+        env:
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+
+      # The song lives alone on the `now-playing` branch, as a single commit that is replaced each
+      # time, so it never clutters main's history and never triggers a site rebuild. The site reads
+      # it from raw.githubusercontent.com.
+      - name: Save it to the now-playing branch, if it changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          new="$RUNNER_TEMP/now-playing.json"
+          [ -f "$new" ] || { echo "No song to save."; exit 0; }
+          old=$(git fetch -q origin now-playing 2>/dev/null && git show FETCH_HEAD:now-playing.json || true)
+          if [ "$old" = "$(cat "$new")" ]; then echo "Unchanged."; exit 0; fi
+          dir=$(mktemp -d) && cp "$new" "$dir/now-playing.json" && cd "$dir"
+          git init -q -b now-playing
+          git add now-playing.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Update last played"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" now-playing
+          echo "Saved."
