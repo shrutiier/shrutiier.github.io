@@ -1,9 +1,10 @@
 name: Update last played from Spotify
 
-# Every 15 minutes (GitHub often runs these late), plus a button to run it by hand.
+# Every 15 minutes, plus a button to run it by hand. Off the :00/:15/:30/:45 marks, which are
+# GitHub's busiest and where scheduled runs get delayed or dropped (was "*/15 * * * *": it never ran).
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions:
