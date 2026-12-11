@@ -23,6 +23,7 @@ const DECK = Math.round(176 / CELL); // the turntable's depth in dots: 176px wha
 const BRIGHT = 0.84; // (was 0.72: a touch too dark)
 // The ends dissolve dot by dot, as the pond's rim does but over a much narrower band.
 const FADE = { x: 0.07, y: 0.12 }; // band widths, as shares of the width and depth
+const LAMP_OFF = true; // the stylus lamp (it lit while playing; read as a stray spot)
 const SPIN = (2 * Math.PI * 33.3) / 60; // 33⅓ rpm, in radians per second
 // const STEPS = 6; // shades per material (for the colour ladders)
 
@@ -196,7 +197,10 @@ function drawLevels(
   rot: number,
   arm: number,
   lift: number,
-  light: boolean
+  light: boolean,
+  on = false, // playing: lights the LED
+  prog = -1, // how far through the snippet (0..1), shown round the strobe ring; -1 when idle
+  raise = 0 // how far the arm is lifted (0..1): it brightens and its shadow falls further away
 ) {
   const {
     N,
@@ -229,7 +233,7 @@ function drawLevels(
     x: pivot.x + p.x * c - p.y * sn,
     y: pivot.y + p.x * sn + p.y * c,
   }));
-  const armW = Math.max(0.75, ph * 0.02);
+  const armW = Math.max(0.7, ph * 0.016); // (was ph * 0.02: read as a thick blob)
   const armDist = (X: number, Y: number) => {
     let d = Infinity;
     for (let k = 0; k < P.length - 2; k++)
@@ -237,6 +241,7 @@ function drawLevels(
     return d;
   };
   const SHADOW = { x: 0.9, y: 1.3 };
+  const armShift = 1 + raise * 0.9; // a lifted arm throws its shadow further
   // How much a point on a round part faces the light: 1 towards the top left, -1 away.
   const facing = (ax: number, ay: number, X: number, Y: number) =>
     Math.cos(Math.atan2(Y - ay, X - ax) + (3 * Math.PI) / 4);
@@ -296,11 +301,13 @@ function drawLevels(
       const pl = boxDist(X, Y, px, py, pw / 2, ph / 2, 0, Math.max(2.5, ph * 0.075)); // (radius was 1.6)
       if (pl < 0) {
         mat = "plinth";
+        // (Was 0.56 + 0.1 … - 0.08 … + 0.05 noise: as bright and busy as the record, so nothing led.)
+        // Darker and calmer now: a soft fall-off from the top left and a faint brushed line.
         L =
-          0.56 +
-          0.1 * (1 - (Y - (py - ph / 2)) / ph) -
-          0.08 * ((X - (px - pw / 2)) / pw) +
-          0.05 * (noise(x * 0.5, y * 3) - 0.5) +
+          0.44 +
+          0.07 * (1 - (Y - (py - ph / 2)) / ph) -
+          0.05 * ((X - (px - pw / 2)) / pw) +
+          0.02 * (noise(x * 0.3, y * 4) - 0.5) +
           lift;
         // if (pl > -0.9) L += 0.16;
         // The bevel: lit along the top and left edges, in shade along the bottom and right.
@@ -322,6 +329,16 @@ function drawLevels(
         if (dot(-0.42, 0.24, 0.05)) {
           mat = "metal";
           L = 0.4;
+          // The stylus light: its lamp glows while a snippet plays.
+          // (Switched off: read as a stray light spot.)
+          if (
+            !LAMP_OFF &&
+            on &&
+            Math.hypot(X - (px - 0.42 * pw), Y - (py + 0.24 * ph)) < Math.max(0.9, ph * 0.03)
+          ) {
+            mat = "label";
+            L = 1;
+          }
         } // the stylus light's knob
         if (dot(0.08, 0.44, 0.025)) {
           mat = "metal";
@@ -334,8 +351,16 @@ function drawLevels(
           L =
             Math.abs(Y - (py + ph * 0.38)) < 0.5 && Math.abs(X - (px - pw * 0.39)) < ph * 0.05
               ? 0.85
-              : 0.3;
+              : ss > -0.7 && Y < py + ph * 0.38
+                ? 0.6 // the key's top edge catches the light
+                : 0.3;
         }
+        // (A power LED here sat under the platter's rim, so it never showed.)
+        // // The power LED beside it: lit while playing.
+        // if (Math.hypot(X - (px - pw * 0.39 + ph * 0.13), Y - (py + ph * 0.38)) < 0.9) {
+        // mat = "label";
+        // L = on ? 1 : 0.22;
+        // }
         // The 33 / 45 buttons beside it.
         if (Math.abs(Y - (py + ph * 0.44)) < 0.6 && X > px - pw * 0.28 && X < px - pw * 0.16) {
           mat = "metal";
@@ -356,11 +381,21 @@ function drawLevels(
           }
         }
         if (
-          Math.abs(X - sx) < ph * 0.045 &&
+          Math.abs(X - sx) < ph * 0.03 && // (was ph * 0.045: the fader touched the deck's edge)
           Math.abs(Y - (sTop + sBot) / 2) < Math.max(0.9, ph * 0.03)
         ) {
           mat = "metal";
-          L = 0.95;
+          L = Math.abs(Y - (sTop + sBot) / 2) < 0.5 ? 0.45 : 0.95; // with a dark grip line across it
+        }
+        // The arm rest: a small post the arm lies on when it's off the record.
+        {
+          const restX = pivot.x - ph * 0.01,
+            restY = pivot.y + ph * 0.46;
+          const rd = boxDist(X, Y, restX, restY, ph * 0.035, ph * 0.02, 0, 0.3);
+          if (rd < 0) {
+            mat = "record";
+            L = Y < restY ? 0.55 : 0.25;
+          }
         }
         // The tonearm's base: a dark round seat with a pale ring.
         const pr = Math.hypot(X - pivot.x, Y - pivot.y);
@@ -369,9 +404,10 @@ function drawLevels(
           L =
             pr > ph * 0.15
               ? 0.55 + 0.25 * facing(pivot.x, pivot.y, X, Y)
-              : 0.2 +
-                0.08 * Math.cos(Math.atan2(Y - pivot.y, X - pivot.x) * 6) -
-                0.08 * facing(pivot.x, pivot.y, X, Y);
+              : Math.abs(pr - ph * 0.085) < 0.55
+                ? 0.5 + 0.2 * facing(pivot.x, pivot.y, X, Y) // the bearing collar
+                : 0.18 - 0.06 * facing(pivot.x, pivot.y, X, Y);
+          // (Was 0.2 + 0.08 * cos(6θ) ribs: at this size they read as noise.)
         }
         // The platter: a pale rim, then the strobe dots, then the record.
         if (r < R * 1.1) {
@@ -379,7 +415,13 @@ function drawLevels(
           L = 0.62;
           if (r > R * 1.035)
             L = 0.6 + 0.3 * facing(cx, cy, X, Y); // the rim, lit at the top left
-          else if (r > R * 0.99) L = Math.sin(th * 46 - rot * 0) > 0.2 ? 0.92 : 0.2; // the strobe dots
+          else if (r > R * 0.99) {
+            // The strobe dots. While a snippet plays they double as its timer: lit from the top,
+            // clockwise, as far as it has got; the rest dim.
+            const f = (((th + Math.PI / 2) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+            const lit = prog < 0 || f / (2 * Math.PI) <= prog;
+            L = Math.sin(th * 46) > 0.2 ? (lit ? 0.92 : 0.42) : 0.2;
+          }
         }
         if (r < R * 0.99) {
           if (r < 0.8) {
@@ -388,17 +430,27 @@ function drawLevels(
           } else if (r < R * 0.36) {
             // The label, the brightest thing on the deck, with a line of text that turns with it.
             const lx = (X - cx) * Math.cos(-rot) - (Y - cy) * Math.sin(-rot);
-            const ly = (X - cx) * Math.sin(-rot) + (Y - cy) * Math.cos(-rot);
+            // const ly = (X - cx) * Math.sin(-rot) + (Y - cy) * Math.cos(-rot); — only the bar used it
             // const text = Math.abs(ly) < 0.6 && lx < -R * 0.06 && lx > -R * 0.28; — one dot, too thin to see turn
             // A bold printed bar across one side of the label, so the turn is easy to follow.
-            const text = Math.abs(ly) < 1.1 && lx < -R * 0.05 && lx > -R * 0.33;
+            // (Was lx from -R * 0.05 to -R * 0.33, with no ring.) Now inside a thin printed ring.
+            // const text = Math.abs(ly) < 1.1 && lx < -R * 0.07 && lx > -R * 0.22;
+            const text = false; // the printed bar, removed: the two-tone half shows the turn now
+            const ring = Math.abs(r - R * 0.27) < 0.5;
             mat = "label";
-            L = text
-              ? 0.35
-              : 0.66 +
-                0.1 * (1 - r / (R * 0.36)) +
-                0.1 * facing(cx, cy, X, Y) * (r / (R * 0.36)) +
-                lift;
+            // Half the label a darker shade, like a two-tone print, so its turn is easy to follow.
+            // Stronger on paper, where the pale label squeezes shades together (-0.24 there barely showed).
+            const half = lx > 0 && !ring ? (light ? -0.7 : -0.24) : 0;
+            L =
+              half +
+              (text
+                ? 0.35
+                : ring
+                  ? 0.45
+                  : 0.66 +
+                    0.1 * (1 - r / (R * 0.36)) +
+                    0.1 * facing(cx, cy, X, Y) * (r / (R * 0.36)) +
+                    lift);
           } else {
             // Grooves, with the light's sheen across them (it stays put as the record turns) and the
             // gaps between tracks.
@@ -411,14 +463,20 @@ function drawLevels(
             // (That was under a single shade step, so nothing visibly moved.) Now: broad patches of wear
             // and one pale streak across the record, like a warped bit of vinyl catching the light.
             const wear =
-              0.3 * (noise(30 + Math.cos(tr) * r * 0.22, 30 + Math.sin(tr) * r * 0.22) - 0.5) +
+              // (Was 0.3 noise and a 0.7 streak: the record looked blotchy. Softer now; the streak still shows the turn.)
+              0.12 * (noise(30 + Math.cos(tr) * r * 0.22, 30 + Math.sin(tr) * r * 0.22) - 0.5) +
               // 0.32 * Math.pow(Math.max(0, Math.cos(tr - 0.4)), 30); — too faint to see turn
-              0.7 * Math.pow(Math.max(0, Math.cos(tr - 0.4)), 14) * Math.min(1, (r - R * 0.36) / 2);
+              // 0.4 * Math.pow(Math.max(0, Math.cos(tr - 0.4)), 14) * Math.min(1, (r - R * 0.36) / 2); — the
+              // streak read as a single dot going round.
+              // Half the record a shade lighter, like a two-tone pressing, so the turn reads clearly.
+              // (Math.cos(tr - 0.4) > 0 ? 0.36 : 0); — half the record lighter; wanted on the label instead
+              // The pale streak is back: it's the shine you see go round while playing.
+              0.4 * Math.pow(Math.max(0, Math.cos(tr - 0.4)), 14) * Math.min(1, (r - R * 0.36) / 2);
             const sheen =
               Math.pow(Math.max(0, Math.cos(2 * (th + 0.75))), 10) *
               0.55 *
               Math.min(1, (r - R * 0.36) / 3);
-            const gaps = [0.52, 0.66, 0.8].some((g) => Math.abs(r - R * g) < 0.45) ? -0.12 : 0;
+            const gaps = [0.52, 0.66, 0.8].some((g) => Math.abs(r - R * g) < 0.45) ? -0.18 : 0; // (was -0.12)
             L =
               r > R * 0.95
                 ? 0.36 + 0.14 * facing(cx, cy, X, Y)
@@ -428,7 +486,7 @@ function drawLevels(
       }
 
       // The arm's shadow, on whatever is under it.
-      if (mat && armDist(X - SHADOW.x, Y - SHADOW.y) < armW + 0.3) {
+      if (mat && armDist(X - SHADOW.x * armShift, Y - SHADOW.y * armShift) < armW + 0.3) {
         L *= 0.6;
         armShadow = true;
       }
@@ -436,21 +494,47 @@ function drawLevels(
       // The tonearm: the S-shaped arm and its headshell, turned in by `arm`.
       {
         const d = armDist(X, Y);
-        const hs = segDist(
+        /* Before: a fat round headshell, and a counterweight stub that merged into the base.
+        // const hs = segDist(
+        // X,
+        // Y,
+        // P[P.length - 2].x,
+        // P[P.length - 2].y,
+        // P[P.length - 1].x,
+        // P[P.length - 1].y
+        // );
+        // let armL = 0;
+        // if (d < armW) armL = 0.88 + lift;
+        // if (hs < Math.max(1.1, ph * 0.035)) armL = 0.7 + lift; // the headshell, a little darker
+        // // The counterweight behind the pivot.
+        // const cwx = pivot.x - ph * 0.06 * sn,
+        // cwy = pivot.y - ph * 0.06 * c;
+        // if (segDist(X, Y, pivot.x, pivot.y, cwx, cwy) < Math.max(1, ph * 0.045)) armL = 0.8;
+        */
+        let armL = 0;
+        if (d < armW) armL = 0.88 + lift + 0.1 * raise;
+        // The headshell: a squared-off block along the arm's last stretch, pale round its edge.
+        const a = P[P.length - 2],
+          b = P[P.length - 1];
+        const hd = boxDist(
           X,
           Y,
-          P[P.length - 2].x,
-          P[P.length - 2].y,
-          P[P.length - 1].x,
-          P[P.length - 1].y
+          (a.x + b.x) / 2,
+          (a.y + b.y) / 2,
+          Math.hypot(b.x - a.x, b.y - a.y) / 2,
+          Math.max(1.1, ph * 0.03),
+          Math.atan2(b.y - a.y, b.x - a.x),
+          0.3
         );
-        let armL = 0;
-        if (d < armW) armL = 0.88 + lift;
-        if (hs < Math.max(1.1, ph * 0.035)) armL = 0.7 + lift; // the headshell, a little darker
-        // The counterweight behind the pivot.
-        const cwx = pivot.x - ph * 0.06 * sn,
-          cwy = pivot.y - ph * 0.06 * c;
-        if (segDist(X, Y, pivot.x, pivot.y, cwx, cwy) < Math.max(1, ph * 0.045)) armL = 0.8;
+        if (hd < 0) armL = (hd > -0.6 ? 0.8 : 0.58) + lift + 0.1 * raise;
+        // The counterweight: a pale weight on a thin shaft, straight back from the pivot.
+        const bx = sn,
+          by = -c;
+        const at = (k: number) => [pivot.x + bx * ph * k, pivot.y + by * ph * k] as const;
+        if (segDist(X, Y, pivot.x, pivot.y, ...at(0.16)) < 0.55) armL = 0.7;
+        const cwR = Math.max(1.2, ph * 0.045);
+        const cw = segDist(X, Y, ...at(0.1), ...at(0.16));
+        if (cw < cwR) armL = cw > cwR - 0.6 ? 0.95 : 0.72;
         if (Math.hypot(X - pivot.x, Y - pivot.y) < Math.max(0.8, ph * 0.03)) armL = 0.98;
         if (armL) {
           mat = "metal";
@@ -564,7 +648,12 @@ function drawLevels(
         levels[y * N + x] = 0;
         continue;
       }
-      L = Math.max(0, Math.min(1, L + grain));
+      // L = Math.max(0, Math.min(1, L + grain));
+      // The plinth is left flat (no grain, no dither below): speckled, it fought the record for attention.
+      // const flat = mat === "plinth";
+      // Speckled again, like the pond's water: flat, it read as a finer, different kind of pixel.
+      const flat = false;
+      L = Math.max(0, Math.min(1, L + (flat ? 0 : grain)));
       // const step = Math.max(0, Math.min(STEPS - 1, Math.floor(L * (STEPS - 1) + n)));
       // levels[y * N + x] = BASE[mat] + step;
       // The pond's water ramp, dithered the same way; never fully off, so the table keeps its shape.
@@ -586,7 +675,7 @@ function drawLevels(
               : 0.04 + (1 - v) * 0.5;
       // On the pale deck the arm barely shows, so its shadow is inked a step darker there.
       if (light && armShadow && mat !== "metal") v = Math.min(1, v + 0.4); // (was + 0.22: too faint)
-      levels[y * N + x] = Math.max(1, Math.min(last, Math.floor(v * last + n)));
+      levels[y * N + x] = Math.max(1, Math.min(last, Math.floor(v * last + (flat ? 0.5 : n))));
     }
   }
 }
@@ -594,7 +683,7 @@ function drawLevels(
 type Preview = { url: string } | null | "none";
 
 // Not the whole 30-second preview: just its loudest 10 seconds, which in most songs is the chorus or drop.
-const SNIPPET_S = 10; // (was 5)
+const SNIPPET_S = 20; // (was 5, then 10); the iTunes preview is only 30s long
 const FADE_IN_S = 0.3;
 const FADE_OUT_S = 0.6;
 const VOLUME = 0.6;
@@ -659,6 +748,8 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
   const [playing, setPlaying] = useState(false);
   const [preview, setPreview] = useState<Preview>(null);
   const playingRef = useRef(false);
+  const progRef = useRef(-1); // how far through the snippet, 0..1, or -1 when not playing
+  const canPlayRef = useRef(false); // a preview was found, so hovering can invite a click
   const hoverRef = useRef(false);
   const redrawRef = useRef<() => void>(() => {});
 
@@ -674,10 +765,15 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       audioRef.current?.pause();
       audioRef.current = null;
       startRef.current = null;
+      progRef.current = -1;
       cancelAnimationFrame(fadeRef.current);
       setPlaying(false);
     };
   }, [title, artist]);
+
+  useEffect(() => {
+    canPlayRef.current = !!preview && preview !== "none";
+  }, [preview]);
 
   useEffect(() => {
     playingRef.current = playing;
@@ -705,13 +801,18 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
     let sprites: Uint32Array[] = [];
     let rot = 0;
     let arm = 0;
+    let armV = 0; // the arm's swing speed
+    let spin = 0; // the platter's speed: it spins up and slows down rather than jumping
+    let raise = 0;
     let lift = 0;
     let raf = 0;
     let lastT = 0;
 
     const paint = () => {
       if (!screen || !small) return;
-      drawLevels(levels, L0, rot, arm, lift, scheme.light);
+      // (The strobe-ring timer is off: in light mode its dimmed dots made the record look bigger.)
+      // drawLevels(levels, L0, rot, arm, lift, scheme.light, playingRef.current, progRef.current);
+      drawLevels(levels, L0, rot, arm, lift, scheme.light, playingRef.current, -1, raise);
       const FW = N * S;
       for (let y = 0; y < M; y++) {
         for (let x = 0; x < N; x++) {
@@ -770,12 +871,19 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       paint();
     };
 
+    /* Before: the arm eased straight in, and the record spun at full speed at once.
     const frame = (t: number) => {
       const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0;
       lastT = t;
       const on = playingRef.current;
       if (on) rot += SPIN * dt;
-      const armTo = on ? L0.play : L0.rest;
+      // const armTo = on ? L0.play : L0.rest;
+      // On hover the arm lifts a touch towards the record, as an invitation to play.
+      const armTo = on
+        ? L0.play
+        : hoverRef.current && canPlayRef.current
+          ? L0.rest + 0.07
+          : L0.rest;
       arm += (armTo - arm) * Math.min(1, dt * 5);
       const liftTo = hoverRef.current ? 0.07 : 0;
       lift += (liftTo - lift) * Math.min(1, dt * 10);
@@ -784,6 +892,42 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       if (on || !settled) {
         raf = requestAnimationFrame(frame);
       } else {
+        raf = 0;
+        lastT = 0;
+      }
+    };
+*/
+    const frame = (t: number) => {
+      const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0;
+      lastT = t;
+      const on = playingRef.current;
+      const hover = hoverRef.current && canPlayRef.current;
+      // const armTo = on ? L0.play : L0.rest;
+      // On hover the arm lifts a little off its rest, towards the record, as an invitation to play.
+      const armTo = on ? L0.play : hover ? L0.rest + 0.12 : L0.rest; // (hover was + 0.07)
+      // The arm swings on a damped spring: it eases out, then settles without overshooting.
+      armV += ((armTo - arm) * 38 - armV * 12.3) * dt;
+      arm += armV * dt;
+      const landed = on && Math.abs(L0.play - arm) < 0.01 && Math.abs(armV) < 0.05;
+      // Lifted while it travels or is cued; set down once it's over the record (or back on its rest).
+      const raiseTo = (on && !landed) || (!on && (hover || Math.abs(armV) > 0.02)) ? 1 : 0;
+      raise += (raiseTo - raise) * Math.min(1, dt * 6);
+      // The platter spins up once the stylus is down, and coasts to a stop after.
+      spin += ((landed ? SPIN : 0) - spin) * Math.min(1, dt * (landed ? 2.2 : 1.4));
+      rot += spin * dt;
+      const liftTo = hoverRef.current ? 0.12 : 0; // (was 0.07)
+      lift += (liftTo - lift) * Math.min(1, dt * 10);
+      paint();
+      const settled =
+        Math.abs(armTo - arm) < 0.002 &&
+        Math.abs(armV) < 0.002 &&
+        Math.abs(liftTo - lift) < 0.002 &&
+        Math.abs(raiseTo - raise) < 0.01 &&
+        spin < 0.01;
+      if (on || !settled) {
+        raf = requestAnimationFrame(frame);
+      } else {
+        spin = 0;
         raf = 0;
         lastT = 0;
       }
@@ -830,6 +974,7 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
     playIdRef.current++;
     cancelAnimationFrame(fadeRef.current);
     clearTimeout(stopTimerRef.current);
+    progRef.current = -1;
     audioRef.current?.pause();
     setPlaying(false);
   };
@@ -862,6 +1007,7 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       if (audio.paused || t >= SNIPPET_S) return stop();
       const fade = Math.min(1, t / FADE_IN_S, (SNIPPET_S - t) / FADE_OUT_S);
       audio.volume = VOLUME * Math.max(0, fade);
+      progRef.current = t / SNIPPET_S;
       fadeRef.current = requestAnimationFrame(tick);
     };
     tick();
