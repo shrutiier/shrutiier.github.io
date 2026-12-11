@@ -123,7 +123,7 @@ export default function LastPlayed() {
   const full = track.artist ? `${track.title} — ${track.artist}` : track.title;
 
   return (
-    <div className="flex flex-col items-start gap-3">
+    <div className="flex flex-col items-start gap-4">
       {/* The record player: click it to hear a preview of the track. */}
       <Vinyl title={track.title} artist={track.artist} />
       {/* Under the player: the song, linking to it on Last.fm. */}

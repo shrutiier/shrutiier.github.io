@@ -45,11 +45,19 @@ export default function Home() {
 
           {/* Work — each project fades up on its own, one after another (see Work) */}
           <section>
-            <h2 className="mb-[2px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground">
-              projects
+            <h2 className="mb-[6px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground">
+              work
             </h2>
             <Work />
             {/* <Art /> — artworks hidden for now */}
+          </section>
+
+          {/* Playground — small tools and games like World Time, laid out like the work list */}
+          <section>
+            <h2 className="mb-[6px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground">
+              playground
+            </h2>
+            <Work experiments />
           </section>
 
           {/* Last played and visit tally — part of the page, not the pinned footer */}

@@ -41,7 +41,8 @@ export default function RevealOnScroll() {
     };
 
     function revealWhatIsOnScreen() {
-      const limit = window.innerHeight * 0.92;
+      // const limit = window.innerHeight * 0.92;
+      const limit = window.innerHeight * 0.98; // matches the observer below
       pending.forEach((el) => {
         const rect = el.getBoundingClientRect();
         if (rect.top < limit && rect.bottom > 0) reveal(el);
@@ -56,8 +57,9 @@ export default function RevealOnScroll() {
             if (entry.isIntersecting) reveal(entry.target);
           });
         },
-        // Trigger a little before the element is fully on screen.
-        { threshold: 0.08, rootMargin: "0px 0px -8% 0px" }
+        // Trigger as soon as a sliver shows just above the bottom edge, so nothing near the
+        // bottom of the screen sits hidden. (Was threshold 0.08 and -8%: things stayed hidden.)
+        { threshold: 0.02, rootMargin: "0px 0px -2% 0px" }
       );
       targets.forEach((el) => observer!.observe(el));
     }

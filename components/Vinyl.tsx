@@ -593,6 +593,49 @@ function drawLevels(
 
 type Preview = { url: string } | null | "none";
 
+// Not the whole 30-second preview: just its loudest 10 seconds, which in most songs is the chorus or drop.
+const SNIPPET_S = 10; // (was 5)
+const FADE_IN_S = 0.3;
+const FADE_OUT_S = 0.6;
+const VOLUME = 0.6;
+
+/** Start time (s) of the loudest `seconds`-long stretch, by summed energy in quarter-second blocks. */
+function loudestStart(samples: Float32Array, rate: number, seconds: number): number {
+  const block = Math.floor(rate / 4);
+  const energy: number[] = [];
+  for (let i = 0; i + block <= samples.length; i += block) {
+    let e = 0;
+    for (let j = i; j < i + block; j++) e += samples[j] * samples[j];
+    energy.push(e);
+  }
+  const span = Math.round(seconds * 4);
+  if (energy.length <= span) return 0;
+  let sum = 0;
+  for (let k = 0; k < span; k++) sum += energy[k];
+  let best = sum,
+    bestAt = 0;
+  for (let k = span; k < energy.length; k++) {
+    sum += energy[k] - energy[k - span];
+    if (sum > best) {
+      best = sum;
+      bestAt = k - span + 1;
+    }
+  }
+  return bestAt / 4;
+}
+
+/** Where the snippet starts in this preview; falls back to 10s in if the audio can't be analysed. */
+async function snippetStart(url: string): Promise<number> {
+  try {
+    const bytes = await (await fetch(url)).arrayBuffer();
+    const ctx = new OfflineAudioContext(1, 1, 44100);
+    const audio = await ctx.decodeAudioData(bytes);
+    return loudestStart(audio.getChannelData(0), audio.sampleRate, SNIPPET_S);
+  } catch {
+    return 10;
+  }
+}
+
 async function findPreview(title: string, artist: string, signal: AbortSignal): Promise<Preview> {
   const term = encodeURIComponent(`${title} ${artist}`.trim());
   const res = await fetch(`https://itunes.apple.com/search?term=${term}&entity=song&limit=1`, {
@@ -609,6 +652,10 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bloomRef = useRef<HTMLCanvasElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const startRef = useRef<Promise<number> | null>(null); // the snippet's start, worked out once per song
+  const fadeRef = useRef(0); // the fade/stop timer for the playing snippet
+  const stopTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined); // backstop: animation frames slow down in background tabs
+  const playIdRef = useRef(0); // bumped on every stop, so a click that's still loading can tell it was cancelled
   const [playing, setPlaying] = useState(false);
   const [preview, setPreview] = useState<Preview>(null);
   const playingRef = useRef(false);
@@ -626,6 +673,8 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       controller.abort();
       audioRef.current?.pause();
       audioRef.current = null;
+      startRef.current = null;
+      cancelAnimationFrame(fadeRef.current);
       setPlaying(false);
     };
   }, [title, artist]);
@@ -776,23 +825,47 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
     };
   }, []);
 
-  const toggle = () => {
+  // (Before: the whole 30-second preview played from the start.)
+  const stop = () => {
+    playIdRef.current++;
+    cancelAnimationFrame(fadeRef.current);
+    clearTimeout(stopTimerRef.current);
+    audioRef.current?.pause();
+    setPlaying(false);
+  };
+
+  const toggle = async () => {
     if (!preview || preview === "none") return;
-    if (playing) {
-      audioRef.current?.pause();
-      setPlaying(false);
+    if (playing) return stop();
+    if (!audioRef.current) {
+      audioRef.current = new Audio(preview.url);
+      audioRef.current.addEventListener("ended", stop);
+    }
+    const audio = audioRef.current;
+    const id = ++playIdRef.current;
+    startRef.current ??= snippetStart(preview.url);
+    setPlaying(true); // the arm swings over while the snippet is found
+    const start = await startRef.current;
+    if (audioRef.current !== audio || playIdRef.current !== id) return; // stopped or changed meanwhile
+    audio.currentTime = start;
+    audio.volume = 0;
+    try {
+      await audio.play();
+    } catch {
+      if (playIdRef.current === id) stop();
       return;
     }
-    if (!audioRef.current) {
-      const audio = new Audio(preview.url);
-      audio.volume = 0.6;
-      audio.addEventListener("ended", () => setPlaying(false));
-      audioRef.current = audio;
-    }
-    audioRef.current.play().then(
-      () => setPlaying(true),
-      () => setPlaying(false)
-    );
+    if (playIdRef.current !== id) return audio.pause();
+    // Fade in, play the snippet, fade out, stop.
+    const tick = () => {
+      const t = audio.currentTime - start;
+      if (audio.paused || t >= SNIPPET_S) return stop();
+      const fade = Math.min(1, t / FADE_IN_S, (SNIPPET_S - t) / FADE_OUT_S);
+      audio.volume = VOLUME * Math.max(0, fade);
+      fadeRef.current = requestAnimationFrame(tick);
+    };
+    tick();
+    stopTimerRef.current = setTimeout(() => playIdRef.current === id && stop(), SNIPPET_S * 1000);
   };
 
   const name = artist ? `${title} by ${artist}` : title;
