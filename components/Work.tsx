@@ -22,7 +22,7 @@ const EXPERIMENTS: Item[] = [
     description: "A pixel-skyline world clock for planning meetings across cities",
     role: "Designer",
     year: 2026,
-    href: "https://world-time-site.vercel.app/",
+    href: "/world-time/",
     // Shown beside the title on hover, for projects with no case-study page of their own.
     kind: "Tool",
   },
