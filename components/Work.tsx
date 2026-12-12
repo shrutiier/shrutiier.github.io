@@ -113,7 +113,8 @@ export default function Work({ experiments = false }: { experiments?: boolean })
               {/* <span className="text-[13px] font-normal text-muted-foreground transition-colors group-hover:text-accent-muted">
                 {project.description}
               </span> */}
-              <span aria-hidden className="h-px min-w-6 flex-1 bg-border" />
+              {/* <span aria-hidden className="h-px min-w-6 flex-1 bg-border" /> — the line between title and year, removed */}
+              <span aria-hidden className="min-w-6 flex-1" />
               <span className="shrink-0 text-[12px] uppercase text-muted-foreground tracking-wide font-mono transition-colors group-hover:text-foreground">
                 {project.year}
               </span>
