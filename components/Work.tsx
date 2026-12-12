@@ -31,7 +31,7 @@ const EXPERIMENTS: Item[] = [
     description: "A block-merging puzzle game in the browser",
     role: "Designer",
     year: 2026,
-    href: "https://shrutiier.github.io/block-2048/",
+    href: "/game/",
     kind: "Game",
   },
 ];
