@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>World Time</title>
+<meta name="description" content="A pixel-skyline world clock: compare cities across five days and drag across the timeline to plan a meeting.">
+<meta name="theme-color" content="#090909">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090909'/%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cg stroke='%236b894a' stroke-width='1.6'%3E%3Cellipse cx='16' cy='16' rx='5.5' ry='12'/%3E%3Cpath d='M4 16h24M6.5 9.5h19M6.5 22.5h19'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='12' stroke='%236ea91a' stroke-width='2.4'/%3E%3Cpath d='M16 16V8.5M16 16h6' stroke='%23b4e86a' stroke-width='2.6'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='1.9' fill='%23b4e86a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@600;700&family=Manrope:wght@400;500;600&display=swap">
+<style>
+/* Layout: sticky top bar; one row per city with time running left to right (labels pinned while the track scrolls); add / key below.
+   Type and controls follow shrutiier.github.io: Manrope text, IBM Plex Serif headings and times, uppercase mono labels, quiet rounded text buttons. */
+:root{
+  --page:#090909;          /* background */
+  --surface:#171717;       /* muted */
+  --rule:#222;             /* border */
+  --text:#9b9898;          /* foreground */
+  --strong:#d4d1d1;
+  --muted:#6c6b6b;         /* muted-foreground */
+  --hi:#6ea91a;            /* accent */
+  --mid:#6b894a;           /* accent-muted */
+  --dim:#335404;           /* accent-deep */
+  --ink:#090909;
+  --hi-fill:#b4e86a;       /* lighter lime so dark text on green reads clearly */
+  --night-txt:#a9acd6;
+  --labw:360px;            /* pinned city label */
+  --rowh:88px;
+  --f-sans:'Manrope', system-ui, sans-serif;
+  --f-serif:'IBM Plex Serif', Georgia, serif;
+  --f-mono:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--page);color:var(--text)}
+body{margin:0;font-family:var(--f-sans);font-size:14px;line-height:1.5}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:31;background:var(--page)}
+::selection{background:rgba(110,169,26,.14)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+button:disabled{cursor:default;opacity:.35}
+:focus{outline:none}
+:focus-visible{outline:1px solid var(--hi);outline-offset:2px;border-radius:6px}
+html.pointer :focus-visible,.p-range:focus-visible{outline:none}   /* focus ring only while using the keyboard */
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.scan{position:fixed;inset:0;pointer-events:none;z-index:40;background:repeating-linear-gradient(to bottom,rgba(0,0,0,.16) 0 1px,transparent 1px 3px)}
+.gut{padding-left:max(40px, env(safe-area-inset-left, 0px));padding-right:max(40px, env(safe-area-inset-right, 0px))}
+.mono{font-family:var(--f-mono);font-size:12px;text-transform:uppercase;letter-spacing:.3px}
+::-webkit-scrollbar{height:8px;width:8px}
+::-webkit-scrollbar-thumb{background:var(--surface);border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+
+/* top bar */
+.nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:16px;
+  border-bottom:.5px solid var(--rule);background:var(--page)}
+.nav .brand{font-family:var(--f-serif);font-weight:700;font-size:22px;line-height:1;color:var(--hi);white-space:nowrap}
+.nav .brand{display:inline-flex;align-items:center;gap:10px}
+.brand .logo{width:26px;height:26px;flex:none}
+.nav .right{display:flex;gap:6px 8px;align-items:center;font-variant-numeric:tabular-nums;flex-wrap:wrap;justify-content:flex-end;font-family:var(--f-mono);font-size:12px;text-transform:uppercase;letter-spacing:.3px;color:var(--muted)}
+.mode{color:var(--mid);padding:4px 6px}
+.mode.pinned{background:var(--surface);color:var(--hi);border-radius:8px}
+.nav button{text-transform:inherit;letter-spacing:inherit;padding:4px 6px;border-radius:8px;transition:color .2s,background-color .2s}
+.nav button:hover{color:var(--mid)}
+#fmtBtn span{color:var(--muted)}
+#fmtBtn[aria-pressed="false"] .f12,#fmtBtn[aria-pressed="true"] .f24{color:var(--hi)}
+
+/* day picker */
+.days{display:flex;gap:4px;padding-block:24px 14px;flex-wrap:wrap}
+.days button{font-family:var(--f-mono);font-size:12px;letter-spacing:.3px;text-transform:uppercase;padding:5px 10px;border-radius:8px;color:var(--muted);transition:color .2s,background-color .2s}
+.days button:hover{color:var(--mid)}
+.days button[aria-current="date"]{background:var(--surface);color:var(--hi)}
+
+/* timeline: rows scroll sideways inside their own box, labels stay pinned */
+.tl-scroll{overflow-x:auto;overflow-y:hidden;scrollbar-color:var(--surface) transparent;margin-left:max(40px, env(safe-area-inset-left, 0px));margin-right:max(40px, env(safe-area-inset-right, 0px))}
+.rows{position:relative;display:grid;row-gap:10px;padding-top:22px;padding-bottom:10px;width:max-content}
+.row{display:grid;grid-template-columns:var(--labw) var(--trackw);height:var(--rowh);background:var(--page)}
+.lab{position:sticky;left:0;z-index:5;background:var(--page);display:grid;grid-template-columns:20px minmax(0,1fr) auto 22px;grid-template-rows:auto auto;column-gap:10px;row-gap:2px;align-items:center;align-content:center;padding-right:18px;
+  box-shadow:12px 0 12px -8px var(--page)}
+.grip{grid-row:1 / 3;width:20px;height:36px;display:grid;place-items:center;font-size:15px;color:var(--muted);cursor:grab;touch-action:none;border-radius:6px;transition:color .2s,background-color .2s}
+.grip:hover{color:var(--mid)}
+.l-name{grid-column:2;font-weight:500;font-size:15px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l-name small{font-weight:400;font-size:13px;margin-left:6px;color:var(--muted)}
+.ref{font-family:var(--f-mono);color:var(--hi);font-size:10px;letter-spacing:.3px;background:var(--surface);border-radius:4px;padding:1px 5px;margin-left:8px;vertical-align:2px}
+.l-time{grid-row:1 / 3;grid-column:3;font-family:var(--f-serif);font-weight:600;font-size:26px;line-height:1;color:var(--hi);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.l-time small{font-family:var(--f-mono);font-weight:400;font-size:11px;letter-spacing:.3px;margin-left:4px;color:var(--mid)}
+.l-meta{grid-column:2;display:flex;gap:6px;align-items:center;font-family:var(--f-mono);font-size:11px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;min-width:0}
+.l-meta span{overflow:hidden;text-overflow:ellipsis}
+.rm{grid-row:1 / 3;grid-column:4;color:var(--muted);width:22px;height:22px;display:grid;place-items:center;border-radius:6px;transition:color .2s,background-color .2s}
+.rm:not(:disabled):hover{color:var(--mid)}
+.track{position:relative;cursor:crosshair;overflow:hidden;border-radius:4px}
+.track canvas{position:absolute;top:0;image-rendering:pixelated}
+.hl{position:absolute;top:5px;margin-left:4px;font-family:var(--f-mono);font-size:10px;font-weight:600;letter-spacing:.3px;line-height:15px;padding:0 5px;border-radius:4px;white-space:nowrap;pointer-events:none;
+  background:rgba(10,14,42,.88);color:#e9e8ff}
+.hl.dk{background:rgba(250,242,222,.92);color:#2b2414}
+.hl.w{background:var(--hi-fill);color:var(--ink);font-weight:700}
+.dl{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--hi);pointer-events:none}
+.dl span{position:absolute;z-index:1;left:6px;top:5px;padding:0 6px;border-radius:4px;background:var(--hi-fill);color:var(--ink);font-weight:700;font-family:var(--f-mono);font-size:10px;letter-spacing:.3px;text-transform:uppercase;line-height:15px;white-space:nowrap}
+.chip{position:absolute;bottom:5px;transform:translateX(-50%);font-family:var(--f-mono);font-size:10px;letter-spacing:.3px;padding:1px 6px;border-radius:4px;white-space:nowrap;pointer-events:none;z-index:4}
+.chip.sel{background:var(--hi-fill);color:var(--ink);font-weight:700}
+.chip.hov{background:var(--page);color:var(--hi);box-shadow:inset 0 0 0 1px var(--dim)}
+.over{position:absolute;top:22px;bottom:10px;left:var(--labw);width:var(--trackw);pointer-events:none;z-index:3}
+.line{position:absolute;top:0;bottom:0;width:0}
+.line.now{border-left:2px solid #f2f0ea;margin-left:-1px}
+.line.now span{position:absolute;top:-20px;left:50%;transform:translateX(-50%);background:#f2f0ea;color:var(--ink);font-family:var(--f-mono);font-size:10px;letter-spacing:.3px;text-transform:uppercase;padding:0 6px;border-radius:4px;line-height:15px}
+.line.sel{border-left:2px solid var(--hi);box-shadow:0 0 10px rgba(110,169,26,.6)}
+.line.hov{border-left:1px dashed var(--mid)}
+/* the reference row leads: lit edge, tinted label, outlined track, a little air below; the others read quieter */
+.row.is-ref{margin-bottom:10px}
+.row.is-ref .lab{background:#0f140b;box-shadow:inset 1.5px 0 0 var(--hi),inset 0 1.5px 0 var(--hi),inset 0 -1.5px 0 var(--hi);padding-left:12px;border-radius:6px 0 0 6px}
+.row.is-ref .l-name{color:var(--strong)}
+.row.is-ref .track{border-radius:0 6px 6px 0}
+.row.is-ref .track::after{content:"";position:absolute;inset:0;border-radius:0 6px 6px 0;box-shadow:inset 0 1.5px 0 var(--hi),inset 0 -1.5px 0 var(--hi),inset -1.5px 0 0 var(--hi);pointer-events:none;z-index:2}
+.row:not(.is-ref) .l-time{color:var(--text)}
+.row:not(.is-ref) .l-time small{color:var(--muted)}
+.rng{position:absolute;top:0;bottom:0;background:rgba(110,169,26,.2);box-shadow:inset 2px 0 0 var(--hi),inset -2px 0 0 var(--hi),0 0 0 100vmax rgba(0,0,0,.42)}   /* the rest of the timeline dims */
+.track.ranging{cursor:ew-resize}
+.dragging{z-index:6;box-shadow:0 8px 24px rgba(0,0,0,.6)}
+.dragging .grip{cursor:grabbing}
+.sorting > .row{transition:transform .15s ease}
+.sorting > .row.dragging{transition:none}
+.flash .lab{animation:flash 1.2s ease-out}
+@keyframes flash{0%{background:#18210f}100%{background:var(--page)}}
+
+/* meeting pop-up: opens after you drag across a stretch of time */
+.plan{position:fixed;z-index:45;left:50%;bottom:calc(20px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);width:min(1100px, calc(100vw - 80px));
+  background:var(--page);border:.5px solid var(--rule);border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.8);
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px 48px;padding:28px 32px 26px;max-height:calc(100vh - 120px);overflow:auto}
+.plan .x{position:absolute;top:12px;right:12px;width:28px;height:28px;display:grid;place-items:center;color:var(--muted);border-radius:8px}
+.plan .x:hover{color:var(--mid);background:var(--surface)}
+.p-dur{margin:0;font-family:var(--f-mono);font-size:12px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+.p-range{margin:8px 0 6px;font-family:var(--f-serif);font-size:40px;line-height:1;color:var(--hi);font-weight:700}
+.p-range small{font-family:var(--f-mono);font-weight:400;font-size:14px;color:var(--mid);margin:0 4px 0 3px;letter-spacing:.3px}
+.p-sub{margin:0;font-size:14px;color:var(--muted)}
+.p-acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:22px}
+.p-acts > *{display:flex;align-items:center;justify-content:center;gap:8px;padding:11px 12px;border-radius:8px;background:var(--surface);font-family:var(--f-mono);font-size:12px;letter-spacing:.3px;text-transform:uppercase;text-decoration:none;color:var(--text);transition:color .2s}
+.p-acts > *:hover{color:var(--mid)}
+.p-acts .pri{color:var(--hi);box-shadow:inset 0 0 0 1px var(--dim)}
+.p-list{list-style:none;margin:0;padding:0;display:grid;align-content:center}
+.p-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;padding:10px 0;border-bottom:.5px solid var(--rule)}
+.p-list li:last-child{border-bottom:0}
+.p-list .n{font-size:15px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-list .n small{font-family:var(--f-mono);font-weight:400;font-size:11px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);margin-left:8px}
+.p-list .t{text-align:right;font-family:var(--f-mono);font-size:12px;letter-spacing:.3px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text)}
+
+/* below the timeline */
+.below{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 48px;padding-block:32px 48px;border-top:.5px solid var(--rule);margin-top:20px}
+.below h3{margin:0 0 10px;font-family:var(--f-mono);font-weight:400;font-size:12px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+.add{position:relative;display:grid;gap:10px;align-content:start}
+.add label{font-family:var(--f-mono);font-size:12px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+.add-row{position:relative;display:flex;gap:6px;max-width:460px}
+.add input{flex:1;min-width:0;background:var(--surface);border:.5px solid var(--rule);border-radius:8px;outline:0;color:var(--strong);font:inherit;font-size:14px;padding:9px 12px;transition:border-color .2s}
+.add input:focus{border-color:var(--dim)}
+.add input::placeholder{color:var(--muted)}
+.add-row button{background:var(--surface);color:var(--hi);border-radius:8px;padding:0 14px;font-family:var(--f-mono);font-size:12px;letter-spacing:.3px;text-transform:uppercase;transition:color .2s}
+.add-row button:hover{color:var(--mid)}
+.add-msg{margin:0;font-size:13px;min-height:1em;color:var(--muted)}
+.sugg{position:absolute;left:0;right:0;bottom:calc(100% + 6px);margin:0;padding:4px;list-style:none;background:var(--surface);border:.5px solid var(--rule);border-radius:8px;color:var(--text);z-index:8;max-height:240px;overflow:auto;box-shadow:0 12px 32px rgba(0,0,0,.6)}
+.sugg li{padding:7px 10px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
+.sugg li span{font-family:var(--f-mono);font-size:11px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+.sugg li[aria-selected="true"]{background:#222121;color:var(--hi)}
+.legend{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:13px;color:var(--muted)}
+.legend li{display:flex;align-items:center;gap:10px}
+.sw{width:18px;height:10px;flex:none;border-radius:2px}
+.key-w{background:var(--hi-fill);color:var(--ink);font-weight:700;font-family:var(--f-mono);font-size:10px;letter-spacing:.3px;padding:0 5px;border-radius:4px;flex:none}
+
+.toast{position:fixed;left:max(16px, env(safe-area-inset-left, 0px));bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:50;display:flex;gap:14px;align-items:center;
+  background:var(--surface);color:var(--strong);border:.5px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.6);max-width:calc(100vw - 32px)}
+.toast button{font-family:var(--f-mono);font-size:12px;letter-spacing:.3px;text-transform:uppercase;color:var(--hi)}
+.toast button:hover{color:var(--mid)}
+
+@media (max-width:640px){
+  .plan{left:0;right:0;bottom:0;transform:none;width:auto;grid-template-columns:minmax(0,1fr);padding:22px 16px calc(18px + env(safe-area-inset-bottom, 0px));max-height:78vh;border-radius:12px 12px 0 0}
+  .p-range{font-size:32px}
+  :root{--labw:150px;--rowh:80px}
+  .gut{padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+  .tl-scroll{margin-left:max(16px, env(safe-area-inset-left, 0px));margin-right:0}
+  .nav .brand{font-size:18px}
+  .nav .right{gap:2px}
+  .lab{grid-template-columns:16px minmax(0,1fr) 18px;grid-template-rows:auto auto auto;padding-right:8px;column-gap:6px;row-gap:0}
+  .rm{grid-row:1 / 4;grid-column:3;width:18px}
+  .grip{grid-row:1 / 4;width:16px}
+  .l-name{font-size:14px}
+  .l-name small,.ref{display:none}
+  .l-time{grid-row:auto;grid-column:2;text-align:left;font-size:22px}
+  .l-meta .diff{display:none}
+  .below{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:900px) and (min-width:641px){.plan{grid-template-columns:minmax(0,1fr);width:calc(100vw - 32px)}}
+/* on screens with room, the page fits the window: the add / key footer stays put and the rows share the space above it */
+@media (min-width:641px) and (min-height:560px){
+  body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+  main{flex:1;min-height:0;display:flex;flex-direction:column}
+  .days{flex:none;padding-block:18px 12px}
+  .tl-scroll{flex:1;min-height:0;overflow-y:auto}
+  .rows{height:100%;grid-auto-rows:minmax(44px,1fr)}
+  .row{height:auto}
+  .below{flex:none;margin-top:12px;padding-block:20px calc(22px + env(safe-area-inset-bottom, 0px))}
+}
+@media (prefers-reduced-motion:reduce){.sorting > .row{transition:none}.flash .lab{animation:none}}
+</style>
+
+<div class="scan" aria-hidden="true"></div>
+
+<header class="nav gut">
+  <span class="brand"><svg class="logo" viewBox="2 2 28 28" aria-hidden="true"><g fill="none" stroke-linecap="round"><g stroke="#6b894a" stroke-width="1.6"><ellipse cx="16" cy="16" rx="5.5" ry="12"/><path d="M4 16h24M6.5 9.5h19M6.5 22.5h19"/></g><circle cx="16" cy="16" r="12" stroke="#6ea91a" stroke-width="2.4"/><path d="M16 16V8.5M16 16h6" stroke="#b4e86a" stroke-width="2.6"/></g><circle cx="16" cy="16" r="1.9" fill="#b4e86a"/></svg>world time</span>
+  <div class="right">
+    <span class="mode" id="mode">● Live</span>
+    <button type="button" id="planBtn" hidden title="Plan a one-hour meeting from the pinned time">Plan</button>
+    <button type="button" id="clearBtn" hidden>Clear</button>
+    <button type="button" id="nowBtn">Now</button>
+    <button type="button" id="fmtBtn" aria-pressed="false" aria-label="24-hour clock" title="Switch between 12-hour and 24-hour time"><span class="f12">12h</span> / <span class="f24">24h</span></button>
+  </div>
+</header>
+
+<main>
+  <div class="days gut" id="days" role="group" aria-label="Jump to day"></div>
+  <div class="tl-scroll" id="scroller">
+    <div class="rows" id="rows" role="list" aria-label="Cities, reference first"></div>
+  </div>
+
+  <div class="below gut">
+    <form class="add" id="addForm" autocomplete="off">
+      <label for="addInput">Add a city</label>
+      <div class="add-row">
+        <input id="addInput" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list" placeholder="City or country">
+        <button type="submit">Add</button>
+        <ul class="sugg" id="sugg" role="listbox" aria-label="Matching cities" hidden></ul>
+      </div>
+      <p class="add-msg" id="addMsg"></p>
+    </form>
+    <section class="key" aria-labelledby="keyH">
+      <h3 id="keyH">Key</h3>
+      <ul class="legend">
+        <li><span class="key-w">9 AM</span>Working hours, weekdays 9–17</li>
+        <li><span class="sw" style="background:#f1d98f"></span>Daylight</li>
+        <li><span class="sw" style="background:#e0553c"></span>Sunrise · sunset</li>
+        <li><span class="sw" style="background:#121947"></span>Night · ☾ moon shows tonight's phase</li>      </ul>
+    </section>
+  </div>
+</main>
+
+<section class="plan" id="plan" role="dialog" aria-labelledby="pRange" hidden>
+  <button type="button" class="x" id="pClose" aria-label="Close meeting planner">✕</button>
+  <div>
+    <p class="p-dur" id="pDur"></p>
+    <h2 class="p-range" id="pRange" tabindex="-1"></h2>
+    <p class="p-sub" id="pSub"></p>
+    <div class="p-acts">
+      <button type="button" id="pCopyT">⧉ Copy times</button>
+      <button type="button" id="pCopyM">⧉ Copy meeting text</button>
+      <a class="pri" id="pGcal" target="_blank" rel="noopener">▦ Google Calendar</a>
+      <a id="pOut" target="_blank" rel="noopener">▦ Outlook</a>
+    </div>
+  </div>
+  <ul class="p-list" id="pList" aria-label="Times in each city"></ul>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="sr" id="live" aria-live="polite"></div>
+
+<script>
+// name, country, IANA zone, lat, lon
+const CITIES = [
+  ["Kolkata","India","Asia/Kolkata",22.57,88.36],["Mumbai","India","Asia/Kolkata",19.08,72.88],["Delhi","India","Asia/Kolkata",28.61,77.21],["Bengaluru","India","Asia/Kolkata",12.97,77.59],
+  ["London","United Kingdom","Europe/London",51.51,-0.13],["Lisbon","Portugal","Europe/Lisbon",38.72,-9.14],["Paris","France","Europe/Paris",48.86,2.35],["Berlin","Germany","Europe/Berlin",52.52,13.40],
+  ["Amsterdam","Netherlands","Europe/Amsterdam",52.37,4.90],["Madrid","Spain","Europe/Madrid",40.42,-3.70],["Rome","Italy","Europe/Rome",41.90,12.50],["Stockholm","Sweden","Europe/Stockholm",59.33,18.07],
+  ["Athens","Greece","Europe/Athens",37.98,23.73],["Istanbul","Türkiye","Europe/Istanbul",41.01,28.98],["Moscow","Russia","Europe/Moscow",55.76,37.62],["Reykjavík","Iceland","Atlantic/Reykjavik",64.15,-21.94],
+  ["Cairo","Egypt","Africa/Cairo",30.04,31.24],["Lagos","Nigeria","Africa/Lagos",6.52,3.38],["Nairobi","Kenya","Africa/Nairobi",-1.29,36.82],["Johannesburg","South Africa","Africa/Johannesburg",-26.20,28.05],
+  ["Dubai","United Arab Emirates","Asia/Dubai",25.20,55.27],["Tehran","Iran","Asia/Tehran",35.69,51.39],["Karachi","Pakistan","Asia/Karachi",24.86,67.01],["Kathmandu","Nepal","Asia/Kathmandu",27.72,85.32],
+  ["Dhaka","Bangladesh","Asia/Dhaka",23.81,90.41],["Bangkok","Thailand","Asia/Bangkok",13.76,100.50],["Jakarta","Indonesia","Asia/Jakarta",-6.21,106.85],["Singapore","Singapore","Asia/Singapore",1.35,103.82],
+  ["Hong Kong","Hong Kong","Asia/Hong_Kong",22.32,114.17],["Shanghai","China","Asia/Shanghai",31.23,121.47],["Beijing","China","Asia/Shanghai",39.90,116.40],["Taipei","Taiwan","Asia/Taipei",25.03,121.57],
+  ["Manila","Philippines","Asia/Manila",14.60,120.98],["Seoul","South Korea","Asia/Seoul",37.57,126.98],["Tokyo","Japan","Asia/Tokyo",35.68,139.69],["Perth","Australia","Australia/Perth",-31.95,115.86],
+  ["Adelaide","Australia","Australia/Adelaide",-34.93,138.60],["Sydney","Australia","Australia/Sydney",-33.87,151.21],["Melbourne","Australia","Australia/Melbourne",-37.81,144.96],["Auckland","New Zealand","Pacific/Auckland",-36.85,174.76],
+  ["Honolulu","United States","Pacific/Honolulu",21.31,-157.86],["Anchorage","United States","America/Anchorage",61.22,-149.90],["Los Angeles","United States","America/Los_Angeles",34.05,-118.24],["San Francisco","United States","America/Los_Angeles",37.77,-122.42],
+  ["Seattle","United States","America/Los_Angeles",47.61,-122.33],["Vancouver","Canada","America/Vancouver",49.28,-123.12],["Denver","United States","America/Denver",39.74,-104.99],["Mexico City","Mexico","America/Mexico_City",19.43,-99.13],
+  ["Chicago","United States","America/Chicago",41.88,-87.63],["Toronto","Canada","America/Toronto",43.65,-79.38],["New York","United States","America/New_York",40.71,-74.01],["Bogotá","Colombia","America/Bogota",4.71,-74.07],
+  ["Lima","Peru","America/Lima",-12.05,-77.04],["Santiago","Chile","America/Santiago",-33.45,-70.67],["Buenos Aires","Argentina","America/Argentina/Buenos_Aires",-34.60,-58.38],["São Paulo","Brazil","America/Sao_Paulo",-23.55,-46.63]
+].map(([name,country,tz,lat,lon])=>({name,country,tz,lat,lon}));
+const byName = n => CITIES.find(c=>c.name===n);
+const ALIAS = {"Asia/Calcutta":"Asia/Kolkata","Asia/Katmandu":"Asia/Kathmandu","America/Buenos_Aires":"America/Argentina/Buenos_Aires","Asia/Saigon":"Asia/Bangkok"};
+const HERE_TZ = (()=>{ try{ const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return ALIAS[z]||z }catch(e){ return "UTC" } })();
+const MAX_CITIES = 8;
+
+// ── colour: sky ramp by sun altitude, dithered ──
+const PAL = ["#0c1409","#16260e","#244013","#3a6618","#5a961f","#86c934","#c6f27c"];
+const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16);
+const hash = (a,b,c=0) => { let h = (a*374761393 + b*668265263 + c*2147483647) | 0; h = (h^(h>>>13))*1274126177; return ((h^(h>>>16))>>>0)/4294967296 };
+const SKY = [[-18,"#0a0e2a"],[-12,"#121947"],[-6,"#2a2272"],[-2.5,"#7f2f8c"],[.5,"#e0553c"],[5,"#f39a3b"],[11,"#f2c95e"],[22,"#f1d98f"],[45,"#f6ead0"]];
+const SKYC = [1, .72].map(f => SKY.map(([,h]) => { const n = parseInt(h.slice(1),16);
+  return `rgb(${((n>>16)&255)*f|0},${((n>>8)&255)*f|0},${(n&255)*f|0})` }));
+const SKYN = SKY.length - 1;
+const SKY32 = [1, .72].map(f => SKY.map(([,h]) => { const n = parseInt(h.slice(1),16);
+  return ((255<<24) | ((((n&255)*f)|0)<<16) | (((((n>>8)&255)*f)|0)<<8) | ((((n>>16)&255)*f)|0)) >>> 0 }));
+const BG32 = ((255<<24) | (5<<16) | (9<<8) | 6) >>> 0;
+function skyPos(a){
+  if (a <= SKY[0][0]) return 0;
+  for (let k=0;k<SKYN;k++) if (a <= SKY[k+1][0]) return k + (a - SKY[k][0])/(SKY[k+1][0] - SKY[k][0]);
+  return SKYN;
+}
+const skyK = (f,i,j) => Math.min(SKYN, Math.floor(f + BAYER[(j&3)*4+(i&3)]));
+function bucket(B, col, x, y){ let a = B.get(col); if (!a) B.set(col, a = []); a.push(x, y) }
+function flush(ctx, B, sw, sh = sw){ for (const [col, a] of B){ ctx.fillStyle = col; ctx.beginPath(); for (let i=0;i<a.length;i+=2) ctx.rect(a[i], a[i+1], sw, sh); ctx.fill() } }
+
+// ── sun ──
+const RAD = Math.PI/180;
+function sunAt(ms){
+  const d = ms/864e5 - 10957.5;
+  const g = (357.529 + .98560028*d)*RAD, q = 280.459 + .98564736*d;
+  const L = (q + 1.915*Math.sin(g) + .020*Math.sin(2*g))*RAD, e = (23.439 - 3.6e-7*d)*RAD;
+  const ra = Math.atan2(Math.cos(e)*Math.sin(L), Math.cos(L))/RAD, dec = Math.asin(Math.sin(e)*Math.sin(L));
+  const lon = ((ra - (280.46061837 + 360.98564736629*d) + 540) % 360 + 360) % 360 - 180;
+  return { lon, sd: Math.sin(dec), cd: Math.cos(dec) };
+}
+const altAt = (c, t) => { const s = sunAt(t); return Math.asin(Math.sin(c.lat*RAD)*s.sd + Math.cos(c.lat*RAD)*s.cd*Math.cos((c.lon - s.lon)*RAD))/RAD };
+
+// ── time zones ──
+const offCache = new Map(), offFmt = {};
+function tzOff(tz, ms){
+  const key = tz + (ms/9e5|0);
+  if (offCache.has(key)) return offCache.get(key);
+  const f = offFmt[tz] ||= new Intl.DateTimeFormat("en-US",{timeZone:tz,timeZoneName:"longOffset"});
+  const s = f.formatToParts(ms).find(p=>p.type==="timeZoneName").value;
+  const m = s.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
+  const v = m ? (m[1]==="-"?-1:1)*(+m[2]*60 + +(m[3]||0)) : 0;
+  if (offCache.size > 8000) offCache.clear();
+  offCache.set(key, v); return v;
+}
+const DAYS = ["SUN","MON","TUE","WED","THU","FRI","SAT"], MONS = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+const pad = n => String(n).padStart(2,"0");
+const title = s => s[0] + s.slice(1).toLowerCase();
+function local(ms, tz){ const off = tzOff(tz, ms), d = new Date(ms + off*6e4);
+  return { h:d.getUTCHours(), m:d.getUTCMinutes(), dow:d.getUTCDay(), wd:DAYS[d.getUTCDay()], mon:MONS[d.getUTCMonth()], day:d.getUTCDate(), off } }
+const fmtOff = m => "GMT" + (m===0 ? "" : (m<0?"−":"+") + Math.floor(Math.abs(m)/60) + (Math.abs(m)%60 ? ":"+pad(Math.abs(m)%60) : ""));
+const fmtDiff = m => m===0 ? "same time" : (m<0?"−":"+") + Math.floor(Math.abs(m)/60) + "h" + (Math.abs(m)%60 ? pad(Math.abs(m)%60) : "");
+function hm(h, m){ return S.h24 ? {t: pad(h)+":"+pad(m), ap:""} : {t: ((h%12)||12) + ":" + pad(m), ap: h<12 ? "AM" : "PM"} }
+const hmText = (h, m) => { const f = hm(h, m); return f.t + (f.ap ? " " + f.ap : "") };
+const hourLabel = h => S.h24 ? pad(h)+":00" : ((h%12)||12) + (h<12?" AM":" PM");
+const dateText = lt => `${title(lt.wd)} ${lt.day} ${title(lt.mon)}`;
+
+// hour type: shown with pattern and words, not colour alone
+const STATE = { work:{label:"Working", g:"▮"}, eve:{label:"Evening", g:"▤"}, sleep:{label:"Sleeping", g:"☾"}, free:{label:"Free", g:"○"} };
+function stateOf(lt){
+  if (lt.dow > 0 && lt.dow < 6 && lt.h >= 9 && lt.h < 17) return "work";
+  if (lt.h >= 22 || lt.h < 7) return "sleep";
+  if (lt.h >= 17) return "eve";
+  return "free";
+}
+
+// ── state ──
+const store = { get(k,d){ try{ const v = localStorage.getItem("pt:"+k); return v==null ? d : JSON.parse(v) }catch(e){ return d } },
+                set(k,v){ try{ localStorage.setItem("pt:"+k, JSON.stringify(v)) }catch(e){} } };
+const hereCity = CITIES.find(c=>c.tz===HERE_TZ);
+const DEFAULTS = [hereCity?.name || "Kolkata", "London", "New York", "Tokyo", "Singapore"].filter((v,i,a)=>a.indexOf(v)===i);
+const S = {
+  cities: store.get("cities", DEFAULTS).map(byName).filter(Boolean).slice(0, MAX_CITIES),
+  h24: store.get("h24", false),
+  pin: null,      // pinned time (ms) or null
+  hover: null,    // previewed time (ms) or null
+  range: null,    // dragged stretch {a, b} (ms) or null
+};
+if (!S.cities.length) S.cities = DEFAULTS.map(byName);
+const save = () => { store.set("cities", S.cities.map(c=>c.name)); store.set("h24", S.h24) };
+const active = () => S.hover ?? S.pin ?? Date.now();
+const REF = () => S.cities[0];
+const mq = matchMedia("(max-width: 760px)");
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ── five-day window from midnight today in the reference city; time runs left to right ──
+const PXH = 76, DAYS_N = 5, DOT = 3, SLOT = 9e5;   // px per hour; DOT in device pixels
+let W0 = 0, W1 = 0, TW = 0;
+function windowStart(){ const now = Date.now(), lt = local(now, REF().tz); return now - (lt.h*60 + lt.m)*6e4 - (now % 6e4) }
+const xAt = t => (t - W0)/3600e3*PXH;
+const clampT = t => Math.min(W1 - SLOT, Math.max(W0, t));
+const snap = t => Math.round(t/SLOT)*SLOT;
+
+const $ = id => document.getElementById(id);
+const rowsEl = $("rows"), scroller = $("scroller"), daysEl = $("days");
+const modeEl = $("mode"), clearBtn = $("clearBtn"), fmtBtn = $("fmtBtn");
+let rows = [], over = null, lines = {};
+
+// ── build ──
+function build(){
+  W0 = windowStart(); W1 = W0 + DAYS_N*864e5; TW = xAt(W1);
+  document.documentElement.style.setProperty("--trackw", TW + "px");
+  rowsEl.innerHTML = ""; rows = [];
+  S.cities.forEach((c, k) => {
+    const row = document.createElement("div");
+    row.className = k === 0 ? "row is-ref" : "row"; row.setAttribute("role", "listitem");
+    row.innerHTML = `<div class="lab">
+        <button type="button" class="grip" aria-label="Reorder ${c.name}, position ${k+1} of ${S.cities.length}. Drag, or use up and down arrows">⠿</button>
+        <div class="l-name">${c.name}<small>${c.country}</small>${k===0 ? '<span class="ref" title="Reference city">REF</span>' : ""}</div>
+        <div class="l-time"></div>
+        <div class="l-meta"><span class="st"></span><span class="diff"></span></div>
+        <button type="button" class="rm" aria-label="Remove ${c.name}" ${S.cities.length<=1?"disabled":""}>✕</button>
+      </div>
+      <div class="track" aria-hidden="true"><div class="cvs"></div><div class="lbls"></div><div class="chip sel" hidden></div><div class="chip hov" hidden></div></div>`;
+    rowsEl.appendChild(row);
+    rows.push({ c, k, row, lab: row.querySelector(".lab"), track: row.querySelector(".track"), cvs: row.querySelector(".cvs"), lbls: row.querySelector(".lbls"),
+      chipSel: row.querySelector(".chip.sel"), chipHov: row.querySelector(".chip.hov"), painted: false });
+  });
+  rowsEl.insertAdjacentHTML("beforeend", `<div class="over"><div class="line now"><span>Now</span></div><div class="line sel" hidden></div><div class="line hov" hidden></div><div class="rng" hidden></div></div>`);
+  over = rowsEl.querySelector(".over"); clipOver();
+  lines = { now: over.querySelector(".now"), sel: over.querySelector(".sel"), hov: over.querySelector(".hov"), rng: over.querySelector(".rng") };
+  buildDays(); paint(); render();
+}
+
+function buildDays(){
+  daysEl.innerHTML = Array.from({length: DAYS_N}, (_, d) => {
+    const lt = local(W0 + d*864e5 + 12*3600e3, REF().tz);
+    const name = d === 0 ? "Today" : d === 1 ? "Tomorrow" : `${title(lt.wd)} ${lt.day}`;
+    return `<button type="button" data-d="${d}" aria-label="${dateText(lt)}, 9 AM in ${REF().name}">${name}</button>`;
+  }).join("");
+}
+
+// paint each row once: one canvas per day, drawn 1:1 with device pixels so nothing is resampled
+let paintedR = 0;
+function paint(){
+  document.documentElement.style.setProperty("--navh", document.querySelector(".nav").offsetHeight + "px");
+  const r = Math.min(2, Math.round(window.devicePixelRatio || 1));
+  if (r !== paintedR) { rows.forEach(o => o.painted = false); paintedR = r }
+  rows.forEach(o => { const h = o.track.clientHeight; if (!o.painted || o.h !== h) { o.h = h; paintRow(o, r); o.painted = true } });
+}
+// ── scene: dithered sky, clouds, a sun at each solar noon, the moon at each solar midnight, a skyline per city ──
+const rgb32 = h => { const n = parseInt(h.slice(1),16); return ((255<<24) | ((n&255)<<16) | (n&0xff00) | ((n>>16)&255)) >>> 0 };
+const C = Object.fromEntries(Object.entries({
+  cloud:"#fffaf0", cloudSh:"#e8d6bd", cloudN:"#3a3f73",
+  sun:"#ffc21a", sunHi:"#ffe680", sunRim:"#ec6a12", ray:"#f08a14", face:"#9a4a12", cheek:"#ff7a6b",
+  moon:"#f4efd6", moonSh:"#c9c2a2", moonDark:"#262a55",
+  bD:"#4a4462", bT:"#26223b", bN:"#05061a", winD:"#7d7896", lit:"#ffd36b", lit2:"#ff9d5c"
+}).map(([k,v]) => [k, rgb32(v)]));
+const mix32 = (a, b, t) => { let o = 0xff000000;               // blend two ABGR colours, t = share of b
+  for (const sh of [0, 8, 16]) o |= Math.round(((a>>>sh)&255)*(1-t) + ((b>>>sh)&255)*t) << sh; return o >>> 0 };
+const NEW_MOON = Date.UTC(2000,0,6,18,14), SYN = 29.530588853*864e5;
+const lum = h => { const n = parseInt(h.slice(1),16); return [n>>16, (n>>8)&255, n&255].map(v => { v /= 255; return v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4 }).reduce((a, v, i) => a + v*[.2126,.7152,.0722][i], 0) };
+const skyDark = a => { const L = lum(SKY[Math.min(SKYN, Math.round(skyPos(a)))][1]); return (L + .05)/.055 < 1.05/(L + .05) };   // light text reads better here
+function rng(seed){ let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ a>>>15, 1|a); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14)>>>0)/4294967296 } }
+const seedOf = c => [...c.name].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261);
+function scene(c, H){
+  const R = rng(seedOf(c)), B = [], CL = [], SM = [];
+  for (let x = R()*8; x < TW; ){
+    const w = 8 + Math.floor(R()*22), h = 9 + Math.floor(R()*(H*.3)), u = R();
+    B.push({ x0:x, x1:x+w, h, kind: u < .14 ? "spire" : u < .24 ? "dome" : u < .4 ? "step" : u < .5 ? "slope" : "flat" });
+    x += w + (R() < .55 ? 0 : 1 + Math.floor(R()*5));
+  }
+  for (let x = 40 + R()*120; x < TW; x += 120 + R()*260) CL.push({ x, y: H*.36 + R()*H*.1, s: 1.3 + R()*.6 });
+  const day0 = Math.floor(W0/864e5) - 1;
+  for (let d = day0; d < day0 + DAYS_N + 3; d++){
+    const noon = d*864e5 + (12 - c.lon/15)*3600e3;
+    for (const [t, sun] of [[noon, true], [noon + 432e5, false]]){
+      const x = xAt(t); if (x < -30 || x > TW + 30) continue;
+      const a = altAt(c, t);
+      if (sun ? a > 0 : a < -6) SM.push({ sun, x, y: sun ? H*.56 - Math.min(1, a/70)*H*.14 : H*.43, ph: (((t - NEW_MOON) % SYN) + SYN) % SYN / SYN });
+    }
+  }
+  return { B, CL: CL.filter(k => SM.every(m => !m.sun || Math.abs(m.x - k.x) > 50)), SM };
+}
+function topAt(b, X, H, q){                     // y of the roof at X (q = one dot in css px)
+  const w = b.x1 - b.x0, cx = (b.x0 + b.x1)/2, top = H - b.h;
+  switch (b.kind){
+    case "spire": return Math.abs(X - cx) < q*.75 ? top - 9 : Math.abs(X - cx) < w*.22 ? top - 3 : top;
+    case "dome":  { const r = w*.5, dx = X - cx; return top - Math.sqrt(Math.max(0, r*r - dx*dx))*.55 }
+    case "step":  return Math.abs(X - cx) < w*.28 ? top - 5 : top;
+    case "slope": return top - (X - b.x0)/w*5;
+    default: return top;
+  }
+}
+function paintRow(o, r){
+  const { c } = o, Wd = 24*PXH, H = o.track.clientHeight || 88, wd = Wd*r, h = H*r, s = DOT - 1, q = DOT/r, q0 = q;
+  const nR = Math.floor((h - 2*r)/DOT), y0 = Math.floor((h - nR*DOT)/2);
+  const sc = o.scene = scene(c, H), sz = Math.min(1, H/88);   // sun, moon and clouds shrink with short rows
+  let bi = 0;
+  o.cvs.innerHTML = "";
+  for (let d = 0; d < DAYS_N; d++) {
+    const cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+    cv.width = wd; cv.height = h; cv.style.left = d*Wd + "px"; cv.style.width = Wd + "px"; cv.style.height = H + "px";
+    const img = ctx.createImageData(wd, h), px = new Uint32Array(img.data.buffer);
+    px.fill(BG32);
+    for (let x = 0; x + s <= wd; x += DOT){
+      const k = (d*wd + x)/DOT, X = d*Wd + (x + s/2)/r, alt = altAt(c, W0 + X/PXH*3600e3), f = skyPos(alt);
+      while (bi < sc.B.length - 1 && sc.B[bi].x1 <= X) bi++;
+      const b = sc.B[bi], inB = b && X >= b.x0 && X < b.x1, roof = inB ? topAt(b, X, H, q) : H;
+      const night = alt < -4, dusk = alt < 1, edge = inB && (X - b.x0 < q || b.x1 - X <= q);
+      const sms = sc.SM.filter(m => Math.abs(m.x - X) < 22*sz), cls = sc.CL.filter(m => Math.abs(m.x - X) < 16*m.s*sz);
+      for (let j=0;j<nR;j++){
+        const y = y0 + j*DOT, Y = (y + s/2)/r;
+        let col = SKY32[0][skyK(f, k, j)];
+        if (Y >= roof){                                   // buildings
+          const body = Y >= H - b.h + q*2 && Y < H - q*2 && !edge && (k & 1) === 0 && (j & 1) === 0;
+          const lit = body && (night ? hash(k, j, o.k + 7) < .3 : dusk && hash(k, j, o.k + 7) < .14);
+          const wall = night ? C.bN : dusk ? C.bT : C.bD;    // kept faint: mixed into the sky behind
+          col = lit ? mix32(col, hash(j, k, 3) < .3 ? C.lit2 : C.lit, .55) : mix32(col, body && !dusk && hash(k, j, 11) < .5 ? C.winD : wall, night ? .6 : .45);
+        } else {
+          for (const m of cls){                           // clouds: three puffs with a flat base
+            const dx = (X - m.x)/(m.s*sz), dy = (Y - m.y)/(m.s*sz);
+            const inC = dy < 3.5 && ((dx+6)**2 + (dy-.5)**2 < 17 || dx*dx + (dy+1.5)**2 < 29 || (dx-6.5)**2 + dy*dy < 15);
+            if (inC) col = alt < -3 ? C.cloudN : dy > 1.2 ? C.cloudSh : C.cloud;
+          }
+          const base = col;
+          for (const m of sms){
+            const dx = (X - m.x)/sz, dy = (Y - m.y)/sz, dd = Math.hypot(dx, dy), q = q0/sz;
+            if (m.sun){
+              const R0 = 10, th = Math.atan2(dy, dx);
+              if (dd > R0 + 2.5 && dd < R0 + 7.5 && Math.abs(Math.sin(4*th)) < .3) col = C.ray;
+              else if (dd < R0){
+                col = dd > R0 - q*1.1 ? C.sunRim : (dx < -1 && dy < -1 && dd < R0*.55) ? C.sunHi : C.sun;
+                if (q < 2.5){                             // a little face, where dots are fine enough to draw one
+                  if (Math.abs(dy + 2) < q*.9 && Math.abs(Math.abs(dx) - 3.4) < q*.6) col = C.face;
+                  else if (dy > 1.6 && Math.abs(dd - 4) < q*.7 && Math.abs(dx) < 3) col = C.face;
+                  else if (Math.abs(dy - 1) < q*.9 && Math.abs(Math.abs(dx) - 6) < q) col = C.cheek;
+                }
+              }
+            } else if (dd < 8.5){
+              const nx = dx/8.5, ny = dy/8.5, w = Math.sqrt(Math.max(0, 1 - ny*ny)), kk = Math.cos(2*Math.PI*m.ph);
+              const lit = m.ph < .5 ? nx > kk*w : nx < -kk*w;
+              col = !lit ? C.moonDark : (hash(k, j, 2) < .14 || Math.hypot(dx+2.5, dy+1.5) < 2 || Math.hypot(dx-2, dy-3) < 1.4) ? C.moonSh : C.moon;
+            }
+          }
+          if (col !== base && sms.length) col = mix32(base, col, .6);   // sun and moon sit softly in the sky
+        }
+        for (let dy=0; dy<s; dy++){ const row = (y+dy)*wd + x; for (let dx=0; dx<s; dx++) px[row+dx] = col }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    o.cvs.appendChild(cv);
+  }
+  let html = "", dayX = -1e9;                  // hour labels the date tag would cover are skipped
+  for (let hb = Math.ceil(W0/SLOT)*SLOT; hb < W1; hb += SLOT){
+    const lt = local(hb, c.tz);
+    if (lt.m !== 0 || hb <= W0) continue;
+    const x = xAt(hb);
+    if (lt.h === 0) { dayX = x; html += `<div class="dl" style="left:${x}px"><span>${dateText(lt)}</span></div>` }
+    else if (x - dayX > 92) html += `<div class="hl${stateOf(lt) === "work" ? " w" : skyDark(altAt(c, hb)) ? "" : " dk"}" style="left:${x}px">${hourLabel(lt.h)}</div>`;
+  }
+  o.lbls.innerHTML = html;
+}
+
+// ── render: everything that follows the active time ──
+function render(){
+  const t = active(), ref = REF(), refOff = tzOff(ref.tz, t), now = Date.now();
+  for (const o of rows) {
+    const lt = local(t, o.c.tz), f = hm(lt.h, lt.m), st = STATE[stateOf(lt)];
+    o.lab.querySelector(".l-time").innerHTML = f.t + (f.ap ? `<small>${f.ap}</small>` : "");
+    o.lab.querySelector(".st").textContent = `${title(lt.wd)} ${lt.day}`;
+    o.lab.querySelector(".diff").textContent = "· " + (o.k === 0 ? fmtOff(lt.off) : fmtDiff(lt.off - refOff));
+    for (const [el, v] of [[o.chipSel, S.pin], [o.chipHov, S.hover]]) {
+      el.hidden = v == null || (el === o.chipSel && S.hover != null && Math.abs(S.hover - S.pin) < SLOT);
+      if (v != null) { const l = local(v, o.c.tz); el.style.left = xAt(v) + "px"; el.textContent = hmText(l.h, l.m) }
+    }
+  }
+  lines.now.hidden = now < W0 || now > W1; lines.now.style.left = xAt(now) + "px";
+  lines.sel.hidden = S.pin == null; if (S.pin != null) lines.sel.style.left = xAt(S.pin) + "px";
+  lines.rng.hidden = !S.range;
+  if (S.range) { lines.rng.style.left = xAt(S.range.a) + "px"; lines.rng.style.width = (xAt(S.range.b) - xAt(S.range.a)) + "px" }
+  lines.hov.hidden = S.hover == null; if (S.hover != null) lines.hov.style.left = xAt(S.hover) + "px";
+  const d = Math.max(0, Math.min(DAYS_N-1, Math.floor((t - W0)/864e5)));
+  for (const b of daysEl.children) { if (+b.dataset.d === d) b.setAttribute("aria-current", "date"); else b.removeAttribute("aria-current") }
+  if (S.pin != null) { const p = local(S.pin, ref.tz); modeEl.textContent = `◆ ${dateText(p)}, ${hmText(p.h, p.m)} ${ref.name}`; modeEl.className = "mode pinned"; clearBtn.hidden = false; $("planBtn").hidden = false }
+  else { const u = new Date(now); modeEl.textContent = `● Live · ${pad(u.getUTCHours())}:${pad(u.getUTCMinutes())}:${pad(u.getUTCSeconds())} UTC`; modeEl.className = "mode"; clearBtn.hidden = true; $("planBtn").hidden = true }
+  fmtBtn.setAttribute("aria-pressed", String(S.h24));
+}
+
+// ── selecting time ──
+let liveTimer = 0;
+function announce(msg){ clearTimeout(liveTimer); liveTimer = setTimeout(() => { $("live").textContent = msg }, 350) }
+function summary(t){ return S.cities.map(c => { const lt = local(t, c.tz); return `${c.name} ${hmText(lt.h, lt.m)} ${title(lt.wd)}, ${STATE[stateOf(lt)].label.toLowerCase()}` }).join(". ") }
+function setPin(t, { scroll = false, speak = true } = {}){
+  S.pin = t == null ? null : clampT(snap(t));
+  render();
+  if (scroll && S.pin != null) scrollToTime(S.pin);
+  if (speak) announce(S.pin == null ? "Showing live time" : summary(S.pin));
+}
+function trackSpan(){ const lab = rows[0]?.lab.getBoundingClientRect().width || 0; return scroller.clientWidth - lab }
+function scrollToTime(t, smooth = true){
+  scroller.scrollTo({ left: Math.max(0, xAt(t) - trackSpan()*.35), behavior: smooth && !reduceMotion ? "smooth" : "auto" });
+}
+function keepVisible(t){
+  const x = xAt(t) - scroller.scrollLeft, span = trackSpan();
+  if (x < span*.1 || x > span*.9) scrollToTime(t, false);
+}
+const timeAtX = e => { const tr = e.target.closest(".track"); return clampT(snap(W0 + (e.clientX - tr.getBoundingClientRect().left)/PXH*3600e3)) };
+rowsEl.addEventListener("pointermove", e => { if (e.pointerType !== "mouse" || !e.target.closest(".track")) { if (S.hover != null && !e.target.closest(".track")) { S.hover = null; render() } return } S.hover = timeAtX(e); render() });
+rowsEl.addEventListener("pointerleave", () => { S.hover = null; render() });
+// click a track to pin a time; press and drag across it to plan a meeting
+let swallowClick = false;
+rowsEl.addEventListener("pointerdown", e => {
+  const tr = e.target.closest(".track");
+  if (!tr || e.button > 0 || e.pointerType === "touch") return;
+  e.preventDefault();                       // no text selection or native drag while choosing a stretch
+  swallowClick = false;
+  try { tr.setPointerCapture(e.pointerId) } catch(_){}
+  const t0 = timeAtX(e), x0 = e.clientX, lab = rows[0].lab.getBoundingClientRect().right;
+  let moved = false, edge = 0, lastX = x0;
+  const at = x => { const r = tr.getBoundingClientRect(), t = clampT(snap(W0 + (x - r.left)/PXH*3600e3));
+    S.range = { a: Math.min(t0, t), b: Math.max(t0, t) + (t === t0 ? SLOT : 0) }; S.hover = null; render() };
+  const nudge = () => {                     // keep scrolling while held past an edge
+    const box = scroller.getBoundingClientRect(), v = lastX > box.right - 30 ? 14 : lastX < lab + 30 ? -14 : 0;
+    if (v) { scroller.scrollLeft += v; at(lastX) }
+    edge = v ? requestAnimationFrame(nudge) : 0;
+  };
+  const move = ev => {
+    lastX = ev.clientX;
+    if (!moved && Math.abs(lastX - x0) < 5) return;
+    if (!moved) { moved = true; tr.classList.add("ranging"); if (!planEl.hidden) planEl.hidden = true }
+    at(lastX);
+    if (!edge) nudge();
+  };
+  const end = ev => {
+    tr.removeEventListener("pointermove", move); tr.removeEventListener("pointerup", end);
+    tr.removeEventListener("pointercancel", end); tr.removeEventListener("lostpointercapture", end);
+    cancelAnimationFrame(edge); edge = 0; tr.classList.remove("ranging");
+    if (!moved) return;
+    swallowClick = true;
+    if (ev.type !== "pointercancel" && S.range) openPlan(S.range.a, S.range.b);
+  };
+  tr.addEventListener("pointermove", move); tr.addEventListener("pointerup", end);
+  tr.addEventListener("pointercancel", end); tr.addEventListener("lostpointercapture", end);
+});
+rowsEl.addEventListener("click", e => { if (!e.target.closest(".track")) return; if (swallowClick) { swallowClick = false; return } S.hover = null; closePlan(); setPin(timeAtX(e)) });
+// the line layer must never show beside the pinned labels (or through the gaps between rows)
+function clipOver(){ if (over) over.style.clipPath = `inset(-22px 0 0 ${scroller.scrollLeft}px)` }
+scroller.addEventListener("scroll", clipOver, { passive: true });
+// vertical wheel over the tracks moves through time
+scroller.addEventListener("wheel", e => {
+  if (!e.target.closest(".track") || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  e.preventDefault(); scroller.scrollLeft += e.deltaY;
+}, { passive: false });
+scroller.tabIndex = 0;
+scroller.setAttribute("role", "region");
+scroller.setAttribute("aria-label", "Timeline. Left and right arrows move 15 minutes, Shift for an hour, Page keys for a day, Home for now, Escape to clear.");
+scroller.addEventListener("keydown", e => {
+  if (e.target !== scroller) return;
+  const base = S.pin ?? snap(Date.now());
+  const step = { ArrowRight: e.shiftKey ? 3600e3 : SLOT, ArrowLeft: -(e.shiftKey ? 3600e3 : SLOT), PageDown: 864e5, PageUp: -864e5 }[e.key];
+  if (step) { e.preventDefault(); setPin(base + step); keepVisible(S.pin) }
+  else if (e.key === "Home") { e.preventDefault(); setPin(null); scrollToTime(Date.now()) }
+});
+document.addEventListener("keydown", e => { if (e.key !== "Escape" || e.target === $("addInput")) return; if (!planEl.hidden) closePlan(true); else if (S.pin != null) setPin(null) });
+daysEl.addEventListener("click", e => {
+  const b = e.target.closest("button[data-d]"); if (!b) return;
+  setPin(W0 + b.dataset.d*864e5 + 9*3600e3, { scroll: true });
+  toast(`Showing ${b.getAttribute("aria-label")}`);
+});
+$("nowBtn").addEventListener("click", () => { setPin(null); scrollToTime(Date.now()); toast("Back to now") });
+clearBtn.addEventListener("click", () => { setPin(null); toast("Selection cleared") });
+fmtBtn.addEventListener("click", () => { S.h24 = !S.h24; save(); rows.forEach(o => o.painted = false); paint(); render(); if (plan) openPlan(plan.a, plan.b) });
+
+// ── feedback ──
+const toastEl = $("toast"); let toastTimer = 0;
+function toast(msg, action){
+  clearTimeout(toastTimer);
+  toastEl.innerHTML = ""; toastEl.append(msg);
+  if (action) { const b = document.createElement("button"); b.type = "button"; b.textContent = action.label; b.onclick = () => { action.run(); toastEl.hidden = true }; toastEl.append(b) }
+  toastEl.hidden = false;
+  toastTimer = setTimeout(() => { toastEl.hidden = true }, action ? 6000 : 2600);
+}
+function flashRow(k){ const r = rows[k]?.row; if (!r) return; r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 1300) }
+
+// ── managing cities ──
+function changed(){ const left = scroller.scrollLeft; save(); build(); scroller.scrollLeft = left; if (plan) openPlan(plan.a, plan.b) }
+function addCity(c){
+  if (S.cities.length >= MAX_CITIES) { $("addMsg").textContent = `You can compare up to ${MAX_CITIES} cities. Remove one to add ${c.name}.`; return }
+  S.cities.push(c); changed();
+  addInput.value = ""; renderSugg(); $("addMsg").textContent = "";
+  flashRow(S.cities.length - 1); toast(`Added ${c.name}, ${c.country}`);
+}
+function removeCity(k){
+  const [c] = S.cities.splice(k, 1); changed();
+  const next = rows[Math.min(k, S.cities.length-1)]?.lab.querySelector(".rm");
+  (next && !next.disabled ? next : addInput).focus();
+  toast(`Removed ${c.name}`, { label: "Undo", run: () => { S.cities.splice(k, 0, c); changed(); flashRow(k); toast(`Restored ${c.name}`) } });
+}
+function moveCity(k, j){
+  if (j < 0 || j >= S.cities.length || j === k) return;
+  const [c] = S.cities.splice(k, 1); S.cities.splice(j, 0, c); changed();
+  rows[j]?.lab.querySelector(".grip")?.focus();
+  flashRow(j);
+  toast(j === 0 ? `${c.name} is now your reference city` : `Moved ${c.name} to position ${j+1}`);
+}
+rowsEl.addEventListener("click", e => { const b = e.target.closest(".rm"); if (b) removeCity(rows.findIndex(o => o.lab.contains(b))) });
+
+// drag a row by its handle; the other rows slide out of the way
+rowsEl.addEventListener("pointerdown", e => {
+  const g = e.target.closest(".grip"); if (!g || e.button > 0) return;
+  e.preventDefault();
+  const from = rows.findIndex(o => o.lab.contains(g)), els = rows.map(o => o.row);
+  const rects = els.map(el => el.getBoundingClientRect()), step = els.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
+  const mid = rects.map(r => r.top + r.height/2), start = e.clientY;
+  let to = from, moved = false;
+  const move = ev => {
+    const d = ev.clientY - start;
+    if (!moved && Math.abs(d) < 4) return;
+    if (!moved) { moved = true; rowsEl.classList.add("sorting"); els[from].classList.add("dragging"); over.hidden = true }
+    to = mid.filter((m, i) => i !== from && m < mid[from] + d).length;
+    els.forEach((el, i) => {
+      const v = i === from ? d : (from < to && i > from && i <= to) ? -step : (from > to && i >= to && i < from) ? step : 0;
+      el.style.transform = v ? `translateY(${v}px)` : "";
+    });
+  };
+  const up = () => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+    els.forEach(el => { el.style.transform = ""; el.classList.remove("dragging") });
+    rowsEl.classList.remove("sorting"); over.hidden = false;
+    if (moved && to !== from) moveCity(from, to);
+  };
+  addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+});
+rowsEl.addEventListener("keydown", e => {
+  const g = e.target.closest(".grip"); if (!g) return;
+  const k = rows.findIndex(o => o.lab.contains(g)), d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (d) { e.preventDefault(); moveCity(k, k + d) }
+});
+
+// add-city combobox
+const addInput = $("addInput"), suggEl = $("sugg");
+let matches = [], mi = 0;
+const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+function renderSugg(){
+  const q = norm(addInput.value.trim());
+  matches = q ? CITIES.filter(c => !S.cities.includes(c) && (norm(c.name).includes(q) || norm(c.country).includes(q) || norm(c.tz).includes(q)))
+    .sort((a,b) => norm(a.name).startsWith(q) === norm(b.name).startsWith(q) ? 0 : norm(a.name).startsWith(q) ? -1 : 1).slice(0, 8) : [];
+  mi = Math.min(mi, Math.max(0, matches.length-1));
+  suggEl.hidden = !matches.length; addInput.setAttribute("aria-expanded", String(!!matches.length));
+  suggEl.innerHTML = matches.map((c,k)=>`<li role="option" id="opt${k}" data-k="${k}" aria-selected="${k===mi}">${c.name}<span>${c.country} · ${fmtOff(tzOff(c.tz, Date.now()))}</span></li>`).join("");
+  if (matches.length) addInput.setAttribute("aria-activedescendant", "opt"+mi); else addInput.removeAttribute("aria-activedescendant");
+  $("addMsg").textContent = q && !matches.length ? "No match. Try a nearby major city or a country name." : "";
+}
+addInput.addEventListener("input", () => { mi = 0; renderSugg() });
+addInput.addEventListener("keydown", e => {
+  if (e.key==="ArrowDown") { e.preventDefault(); mi = Math.min(matches.length-1, mi+1); renderSugg() }
+  else if (e.key==="ArrowUp") { e.preventDefault(); mi = Math.max(0, mi-1); renderSugg() }
+  else if (e.key==="Escape") { addInput.value = ""; renderSugg() }
+});
+suggEl.addEventListener("pointerdown", e => { const li = e.target.closest("li"); if (li) { e.preventDefault(); addCity(matches[+li.dataset.k]) } });
+$("addForm").addEventListener("submit", e => { e.preventDefault(); if (matches[mi]) addCity(matches[mi]); else if (addInput.value.trim()) renderSugg(); else addInput.focus() });
+addInput.addEventListener("blur", () => setTimeout(() => { suggEl.hidden = true; addInput.setAttribute("aria-expanded","false") }, 150));
+
+// ── meeting planner ──
+const planEl = $("plan");
+const durText = ms => { const m = Math.round(ms/6e4), h = Math.floor(m/60); return (h ? h + " hr" : "") + (h && m%60 ? " " : "") + (m%60 ? m%60 + " min" : "") };
+const rangeText = (c, a, b) => { const x = local(a, c.tz), y = local(b, c.tz); return `${hmText(x.h, x.m)} – ${hmText(y.h, y.m)}` + (x.day !== y.day ? ` (${title(y.wd)})` : "") };
+const offText = (c, t) => fmtOff(tzOff(c.tz, t));
+let plan = null;
+function openPlan(a, b){
+  S.range = { a, b }; S.pin = null; render();
+  const ref = REF(), ra = local(a, ref.tz);
+  plan = { a, b };
+  $("pDur").textContent = durText(b - a);
+  const x = hm(ra.h, ra.m), yl = local(b, ref.tz), y = hm(yl.h, yl.m);
+  $("pRange").innerHTML = `${x.t}${x.ap ? `<small>${x.ap}</small>` : ""} – ${y.t}${y.ap ? `<small>${y.ap}</small>` : ""}`;
+  $("pSub").textContent = `${dateText(ra)} · ${ref.name} · ${offText(ref, a)}`;
+  $("pList").innerHTML = S.cities.map(c => { const l = local(a, c.tz);
+    return `<li><span class="n">${c.name}<small>${offText(c, a)}${l.day !== ra.day ? " · " + title(l.wd) + " " + l.day : ""}</small></span><span class="t">${rangeText(c, a, b)}</span></li>` }).join("");
+  const iso = t => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, ""), body = meetingText(false);
+  $("pGcal").href = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent("Meeting")}&dates=${iso(a)}/${iso(b)}&details=${encodeURIComponent(body)}`;
+  $("pOut").href = `https://outlook.live.com/calendar/0/deeplink/compose?subject=Meeting&startdt=${new Date(a).toISOString()}&enddt=${new Date(b).toISOString()}&body=${encodeURIComponent(body)}`;
+  const was = planEl.hidden; planEl.hidden = false;
+  if (was) $("pRange").focus({ preventScroll: true });
+  announce(`Meeting ${durText(b - a)}, ${S.cities.map(c => `${c.name} ${rangeText(c, a, b)}`).join(". ")}`);
+}
+function closePlan(clear){ if (planEl.hidden) return; planEl.hidden = true; plan = null; S.range = null; render() }
+function timesText(){ return S.cities.map(c => `${c.name}: ${rangeText(c, plan.a, plan.b)} ${offText(c, plan.a)}`).join("\n") }
+function meetingText(withHead = true){
+  const p = plan || { a: S.range.a, b: S.range.b }, ref = REF(), l = local(p.a, ref.tz);
+  return (withHead ? `Meeting · ${durText(p.b - p.a)}\n` : "") + `${dateText(l)}, ${rangeText(ref, p.a, p.b)} ${ref.name} time\n\n` +
+    S.cities.map(c => { const x = local(p.a, c.tz); return `• ${c.name}: ${title(x.wd)} ${x.day} ${title(x.mon)}, ${rangeText(c, p.a, p.b)} (${offText(c, p.a)})` }).join("\n");
+}
+async function copy(text, what){
+  try { await navigator.clipboard.writeText(text) }
+  catch(e){ const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;opacity:0"; document.body.append(ta); ta.select(); try { document.execCommand("copy") } catch(_){} ta.remove() }
+  toast(`Copied ${what}`);
+}
+$("pCopyT").addEventListener("click", () => copy(timesText(), "times"));
+$("pCopyM").addEventListener("click", () => copy(meetingText(), "meeting text"));
+$("planBtn").addEventListener("click", () => { if (S.pin != null) openPlan(S.pin, Math.min(W1, S.pin + 3600e3)) });
+$("pClose").addEventListener("click", () => closePlan(true));
+
+// focus ring: shown for keyboard use, hidden after mouse or touch
+addEventListener("pointerdown", () => document.documentElement.classList.add("pointer"), true);
+addEventListener("keydown", e => { if (e.key === "Tab" || e.key.startsWith("Arrow")) document.documentElement.classList.remove("pointer") }, true);
+
+// ── boot ──
+build();
+requestAnimationFrame(() => scrollToTime(Date.now(), false));
+setInterval(() => { if (windowStart() !== W0) build(); else render() }, 1000);
+new ResizeObserver(() => { paint(); render() }).observe(document.body);
+matchMedia("(max-width: 640px)").addEventListener?.("change", () => { rows.forEach(o => o.painted = false); paint() });
+document.fonts?.ready.then(() => render());
+</script>
