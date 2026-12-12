@@ -5,6 +5,10 @@ import { useEffect } from "react";
 /**
  * Reveals any element marked with `data-reveal` as it scrolls into view.
  *
+ * A `data-reveal-group` (a section with a heading and a list) is watched as one: when it comes
+ * into view, everything marked `data-reveal` inside it is revealed together, so the heading and
+ * the items under it play as one staggered sequence (each item's --reveal-delay sets its place).
+ *
  * Elements are hidden by the `.reveal` class in globals.css and unhidden by adding
  * `.is-visible`. Because a stuck element would stay invisible, there are three ways out:
  * reduced-motion shows everything immediately, IntersectionObserver handles the normal
@@ -12,11 +16,19 @@ import { useEffect } from "react";
  */
 export default function RevealOnScroll() {
   useEffect(() => {
-    const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
+    // const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
+    // Groups, plus anything marked data-reveal that isn't inside a group.
+    const targets = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        "[data-reveal-group], [data-reveal]:not([data-reveal-group] [data-reveal])"
+      )
+    );
     if (targets.length === 0) return;
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      targets.forEach((el) => el.classList.add("is-visible"));
+      document
+        .querySelectorAll<HTMLElement>("[data-reveal]")
+        .forEach((el) => el.classList.add("is-visible"));
       return;
     }
 
@@ -35,7 +47,9 @@ export default function RevealOnScroll() {
     };
 
     const reveal = (el: Element) => {
-      el.classList.add("is-visible");
+      if (el.hasAttribute("data-reveal-group"))
+        el.querySelectorAll("[data-reveal]").forEach((item) => item.classList.add("is-visible"));
+      else el.classList.add("is-visible");
       pending.delete(el);
       if (pending.size === 0) cleanup();
     };

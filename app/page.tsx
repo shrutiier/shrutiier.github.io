@@ -45,9 +45,12 @@ export default function Home() {
             <p className="text-muted-foreground text-[15px] max-w-2xl">Product Designer</p>
           </section>
 
-          {/* Work — each project fades up on its own, one after another (see Work) */}
-          <section>
-            <h2 className="mb-[6px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground">
+          {/* Work — the heading, then each project, fading up as one sequence (see Work) */}
+          <section data-reveal-group>
+            <h2
+              className="mb-[6px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground reveal"
+              data-reveal
+            >
               work
             </h2>
             <Work />
@@ -55,8 +58,11 @@ export default function Home() {
           </section>
 
           {/* Playground — small tools and games like World Time, laid out like the work list */}
-          <section>
-            <h2 className="mb-[6px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground">
+          <section data-reveal-group>
+            <h2
+              className="mb-[6px] font-mono text-[12px] uppercase tracking-wide text-muted-foreground reveal"
+              data-reveal
+            >
               playground
             </h2>
             <Work experiments />

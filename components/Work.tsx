@@ -92,7 +92,8 @@ export default function Work({ experiments = false }: { experiments?: boolean })
             className="group flex items-center justify-between cursor-pointer reveal"
             data-reveal
             // Rows that scroll into view together come in one by one, top to bottom.
-            style={{ "--reveal-delay": `${index * STAGGER_MS}ms` } as CSSProperties}
+            // One step later than before (was index * STAGGER_MS), so the section's heading fades up first.
+            style={{ "--reveal-delay": `${(index + 1) * STAGGER_MS}ms` } as CSSProperties}
           >
             {/* Title on the left, year on the right, a thin line between them at their centre. */}
             {/* (The descriptions under the titles are commented out below.) */}
