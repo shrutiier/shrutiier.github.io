@@ -15,12 +15,12 @@ type Track = {
 // Last.fm, before its API needed a paid Pro account:
 // const ENDPOINT = "https://ws.audioscrobbler.com/2.0/";
 // const configured = Boolean(LASTFM_USER && LASTFM_API_KEY);
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 30_000;
 
-/** The song comes from a file the Spotify job publishes, so there is always something to ask. */
+/** The song comes from the now-playing Worker, so there is always something to ask. */
 const configured = Boolean(NOW_PLAYING_URL);
 
-/** The Spotify job's file: { title, artist, url, nowPlaying, playedAt? }. */
+/** The Worker's answer: { title, artist, url, nowPlaying, playedAt? }. */
 function parseSpotify(payload: unknown): Track | null {
   const p = payload as { title?: unknown; artist?: unknown; url?: unknown };
   if (typeof p?.title !== "string" || !p.title) return null;
@@ -59,7 +59,7 @@ function parseTrack(payload: unknown): Track | null {
 /**
  * The last song played on Spotify, linking out to it.
  *
- * A scheduled GitHub Action asks Spotify and publishes the song as a small public file,
+ * A Cloudflare Worker (worker/now-playing.js) asks Spotify live and answers with the song,
  * since the site is a static export with no server to hold Spotify's private sign-in.
  * (It used to read Last.fm directly; that now needs a paid Pro account.) A failed
  * request leaves whatever was already showing rather than blanking the line.
