@@ -1,6 +1,6 @@
 // Cloudflare Worker: answers with the song playing on Spotify right now, or the last one played,
-// as { title, artist, url, nowPlaying, playedAt? } — the same shape scripts/spotify-now-playing.mjs
-// writes, so the site reads either. Secrets live in the Worker (wrangler secret put ...).
+// as { title, artist, url, nowPlaying, playedAt? }, the shape the footer reads.
+// Secrets live in the Worker (wrangler secret put ...).
 //
 //   cd worker && npx wrangler deploy
 
