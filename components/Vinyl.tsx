@@ -725,8 +725,13 @@ function drawLevels(
 
 type Preview = { url: string } | null | "none";
 
-// Not the whole 30-second preview: just its loudest 10 seconds, which in most songs is the chorus or drop.
+// Not the whole 30-second preview: up to 20s starting at the hook, found as its loudest 5 seconds
+// (in most songs the chorus or drop). Before, a 20s window had only 10s of room to move, so it often
+// started well before the hook.
 const SNIPPET_S = 20; // (was 5, then 10); the iTunes preview is only 30s long
+const HOOK_S = 5;
+const LEAD_IN_S = 0.5; // start just before the hook so its first beat isn't clipped
+const MIN_SNIPPET_S = 10; // a hook near the end still gets this much
 const FADE_IN_S = 0.3;
 const FADE_OUT_S = 0.6;
 const VOLUME = 0.6;
@@ -756,13 +761,14 @@ function loudestStart(samples: Float32Array, rate: number, seconds: number): num
   return bestAt / 4;
 }
 
-/** Where the snippet starts in this preview; falls back to 10s in if the audio can't be analysed. */
+/** Where the snippet starts in this preview: just before the hook. Falls back to 10s in if the audio can't be analysed. */
 async function snippetStart(url: string): Promise<number> {
   try {
     const bytes = await (await fetch(url)).arrayBuffer();
     const ctx = new OfflineAudioContext(1, 1, 44100);
     const audio = await ctx.decodeAudioData(bytes);
-    return loudestStart(audio.getChannelData(0), audio.sampleRate, SNIPPET_S);
+    const hook = loudestStart(audio.getChannelData(0), audio.sampleRate, HOOK_S) - LEAD_IN_S;
+    return Math.max(0, Math.min(hook, audio.duration - MIN_SNIPPET_S));
   } catch {
     return 10;
   }
@@ -1044,17 +1050,18 @@ export default function Vinyl({ title, artist }: { title: string; artist: string
       return;
     }
     if (playIdRef.current !== id) return audio.pause();
+    const length = Math.min(SNIPPET_S, (audio.duration || 30) - start);
     // Fade in, play the snippet, fade out, stop.
     const tick = () => {
       const t = audio.currentTime - start;
-      if (audio.paused || t >= SNIPPET_S) return stop();
-      const fade = Math.min(1, t / FADE_IN_S, (SNIPPET_S - t) / FADE_OUT_S);
+      if (audio.paused || t >= length) return stop();
+      const fade = Math.min(1, t / FADE_IN_S, (length - t) / FADE_OUT_S);
       audio.volume = VOLUME * Math.max(0, fade);
-      progRef.current = t / SNIPPET_S;
+      progRef.current = t / length;
       fadeRef.current = requestAnimationFrame(tick);
     };
     tick();
-    stopTimerRef.current = setTimeout(() => playIdRef.current === id && stop(), SNIPPET_S * 1000);
+    stopTimerRef.current = setTimeout(() => playIdRef.current === id && stop(), length * 1000);
   };
 
   const name = artist ? `${title} by ${artist}` : title;
