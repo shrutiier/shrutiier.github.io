@@ -725,19 +725,20 @@ function drawLevels(
 
 type Preview = { url: string } | null | "none";
 
-// Not the whole 30-second preview: up to 20s starting at the hook, found as its loudest 5 seconds
-// (in most songs the chorus or drop). Before, a 20s window had only 10s of room to move, so it often
-// started well before the hook.
+// Not the whole 30-second preview: up to 20s from where the hook comes in. Pop is mastered evenly
+// loud, so "loudest stretch" picked an arbitrary spot; the hook is better found as the moment the
+// music suddenly gets much louder (the drop after a build). With no clear jump, play from the start
+// of Apple's clip, which Apple already picks to be recognisable.
 const SNIPPET_S = 20; // (was 5, then 10); the iTunes preview is only 30s long
-const HOOK_S = 5;
-const LEAD_IN_S = 0.5; // start just before the hook so its first beat isn't clipped
-const MIN_SNIPPET_S = 10; // a hook near the end still gets this much
+const JUMP_RATIO = 2; // the next 4s at least this much louder than the 4s before counts as the hook
+const LEAD_IN_S = 0.25; // start just before the jump so its first beat isn't clipped
+const MIN_SNIPPET_S = 10; // a jump later than this close to the end is ignored
 const FADE_IN_S = 0.3;
 const FADE_OUT_S = 0.6;
 const VOLUME = 0.6;
 
-/** Start time (s) of the loudest `seconds`-long stretch, by summed energy in quarter-second blocks. */
-function loudestStart(samples: Float32Array, rate: number, seconds: number): number {
+/** Time (s) of the biggest jump in loudness, by energy in quarter-second blocks, or null if none clears JUMP_RATIO. */
+function biggestJump(samples: Float32Array, rate: number): number | null {
   const block = Math.floor(rate / 4);
   const energy: number[] = [];
   for (let i = 0; i + block <= samples.length; i += block) {
@@ -745,32 +746,34 @@ function loudestStart(samples: Float32Array, rate: number, seconds: number): num
     for (let j = i; j < i + block; j++) e += samples[j] * samples[j];
     energy.push(e);
   }
-  const span = Math.round(seconds * 4);
-  if (energy.length <= span) return 0;
-  let sum = 0;
-  for (let k = 0; k < span; k++) sum += energy[k];
-  let best = sum,
-    bestAt = 0;
-  for (let k = span; k < energy.length; k++) {
-    sum += energy[k] - energy[k - span];
-    if (sum > best) {
-      best = sum;
-      bestAt = k - span + 1;
+  const W = 16; // 4 seconds of blocks on each side
+  const mean = (from: number, to: number) => {
+    let sum = 0;
+    for (let i = from; i < to; i++) sum += energy[i];
+    return sum / (to - from);
+  };
+  let best = JUMP_RATIO,
+    bestAt: number | null = null;
+  for (let k = W; k + W <= energy.length; k++) {
+    const ratio = mean(k, k + W) / (mean(k - W, k) + 1e-9);
+    if (ratio >= best) {
+      best = ratio;
+      bestAt = k / 4;
     }
   }
-  return bestAt / 4;
+  return bestAt;
 }
 
-/** Where the snippet starts in this preview: just before the hook. Falls back to 10s in if the audio can't be analysed. */
+/** Where the snippet starts in this preview: just before the hook, or 0 with no clear one or if the audio can't be analysed. */
 async function snippetStart(url: string): Promise<number> {
   try {
     const bytes = await (await fetch(url)).arrayBuffer();
     const ctx = new OfflineAudioContext(1, 1, 44100);
     const audio = await ctx.decodeAudioData(bytes);
-    const hook = loudestStart(audio.getChannelData(0), audio.sampleRate, HOOK_S) - LEAD_IN_S;
-    return Math.max(0, Math.min(hook, audio.duration - MIN_SNIPPET_S));
+    const jump = biggestJump(audio.getChannelData(0), audio.sampleRate);
+    return jump !== null && jump <= audio.duration - MIN_SNIPPET_S ? Math.max(0, jump - LEAD_IN_S) : 0;
   } catch {
-    return 10;
+    return 0;
   }
 }
 
