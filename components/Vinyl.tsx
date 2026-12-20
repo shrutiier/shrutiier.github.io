@@ -725,11 +725,11 @@ function drawLevels(
 
 type Preview = { url: string } | null | "none";
 
-// Not the whole 30-second preview: up to 20s from where the hook comes in. Pop is mastered evenly
+// The 30-second preview, from where the hook comes in to the end of the clip. Pop is mastered evenly
 // loud, so "loudest stretch" picked an arbitrary spot; the hook is better found as the moment the
 // music suddenly gets much louder (the drop after a build). With no clear jump, play from the start
 // of Apple's clip, which Apple already picks to be recognisable.
-const SNIPPET_S = 20; // (was 5, then 10); the iTunes preview is only 30s long
+const SNIPPET_S = 30; // the whole iTunes preview (was 5, then 10, then 20)
 const JUMP_RATIO = 2; // the next 4s at least this much louder than the 4s before counts as the hook
 const LEAD_IN_S = 0.25; // start just before the jump so its first beat isn't clipped
 const MIN_SNIPPET_S = 10; // a jump later than this close to the end is ignored
