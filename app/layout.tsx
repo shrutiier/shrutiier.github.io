@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     // The ?v= is a cache-buster. Browsers hold onto favicons far longer than
     // ordinary assets, so without it a colour change can go unseen for days.
     // Bump this number whenever the icon artwork changes.
-    icon: `${getImagePath("/favicon-new.png")}?v=6`,
+    icon: `${getImagePath("/favicon-new.png")}?v=10`,
   },
 };
 
