@@ -174,11 +174,11 @@ body {
   }
 }
 
-/* Text selection — olive accent, matching the homepage header and rule lines. */
+/* Text selection — a grey wash of the text colour, to match the monochrome look. */
 ::selection {
-  /* A see-through accent wash, so selected text keeps its own colour. */
-  background-color: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: inherit;
+  background-color: color-mix(in srgb, var(--foreground) 22%, transparent);
+  /* Muted greys are too faint on the wash, so all selected text uses the main text colour. */
+  color: var(--foreground);
 }
 
 
