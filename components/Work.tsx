@@ -17,6 +17,14 @@ type Item = {
 // Playground pieces: small tools and experiments, listed in their own section under the projects.
 const EXPERIMENTS: Item[] = [
   {
+    title: "Afterthought",
+    description: "A quiet journal for your Mac, with Sage to help you reflect",
+    role: "Designer",
+    year: 2026,
+    href: "https://github.com/shrutiier/afterthought",
+    kind: "Mac app",
+  },
+  {
     title: "World Time",
     // icon: Globe,
     description: "A pixel-skyline world clock for planning meetings across cities",
@@ -33,14 +41,6 @@ const EXPERIMENTS: Item[] = [
     year: 2026,
     href: "/game/",
     kind: "Game",
-  },
-  {
-    title: "Afterthought",
-    description: "A quiet journal for your Mac, with Sage to help you reflect",
-    role: "Designer",
-    year: 2026,
-    href: "https://github.com/shrutiier/afterthought",
-    kind: "Mac app",
   },
 ];
 
@@ -75,15 +75,6 @@ export default function Work({ experiments = false }: { experiments?: boolean })
           role: "UX Designer",
           year: 2025,
           href: "/projects/nicmar",
-        },
-        {
-          title: "Human Factors Research & Design",
-          // emoji: "🔬",
-          // icon: Microscope,
-          description: "A clearer web presence",
-          role: "UX Designer",
-          year: 2024,
-          href: "/projects/hfrd",
         },
       ];
 
