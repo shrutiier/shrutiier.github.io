@@ -34,6 +34,14 @@ const EXPERIMENTS: Item[] = [
     href: "/game/",
     kind: "Game",
   },
+  {
+    title: "Afterthought",
+    description: "A quiet journal for your Mac, with Sage to help you reflect",
+    role: "Designer",
+    year: 2026,
+    href: "https://github.com/shrutiier/afterthought",
+    kind: "Mac app",
+  },
 ];
 
 /** The projects list, or with `experiments` the experiments list; both share the same rows. */
